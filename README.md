@@ -1,84 +1,56 @@
 # fair_ledger_engine
 
-Double-entry ledger + provably fair (commit-reveal) dice engine, transactional outbox, and realtime push (WebSocket / SSE) on FastAPI, PostgreSQL and Redis.
+Three products on one double-entry ledger core. Each folder is its own Python package with its own tests, and can be sold or deployed separately.
+
+| Part | Folder | What it is | Who buys it |
+|---|---|---|---|
+| 1 | [`ledger_core/`](ledger_core/) | Wallet / points ledger: double-entry, row locking, idempotency, transactional outbox, WebSocket/SSE | Loyalty programs, in-game currency, marketplace escrow, tipping, any app that moves balances |
+| 2 | [`points_predict/`](points_predict/) | Free-to-play pari-mutuel prediction markets in **non-cashable** points | Brands, sports fan communities, media, marketing campaigns |
+| 3 | [`licensed_gaming/`](licensed_gaming/) | Provably fair dice (commit-reveal) + KYC gate, geo-blocking, responsible-gaming limits, self-exclusion, RNG lab doc | Operators that hold a gambling licence in the jurisdiction they serve |
 
 ```
-app/
-├── gateway/   # ก้อนที่ 3: FastAPI routers, auth/idempotency headers, WebSocket/SSE hub
-├── ledger/    # ก้อนที่ 1: SQLAlchemy models, double-entry entries, locking, state machine
-├── engine/    # ก้อนที่ 2: RNG/commit-reveal, simulation, outbox worker, pub/sub publisher
-└── main.py    # ประกอบแอปและ lifecycle ของ worker / event bus
+fair_ledger_engine/
+├── ledger_core/        # ส่วนที่ 1: ledger + outbox + realtime + gateway (ขายเดี่ยวได้)
+├── points_predict/     # ส่วนที่ 2: ทายผลด้วยแต้ม แลกเป็นเงินไม่ได้ (pip: points-predict)
+├── licensed_gaming/    # ส่วนที่ 3: เกม provably fair + compliance สำหรับผู้มีใบอนุญาต
+├── docker-compose.yml  # PostgreSQL 16 + Redis 7
+└── Makefile
 ```
 
 ## Quick start
 
 ```bash
-docker compose up -d                 # PostgreSQL 16 + Redis 7
-pip install -e ".[dev]"
-uvicorn app.main:app --reload        # schema is auto-created in dev (FLE_AUTO_CREATE_SCHEMA)
-pytest -q                            # needs Postgres; creates fair_ledger_test automatically
-python -m app.engine.simulation --rounds 200000 --target 5000
+make up         # PostgreSQL + Redis via docker compose
+make install    # editable installs (ledger_core first)
+make test       # every package's test suite against real PostgreSQL
+
+uvicorn ledger_core.app:app        # part 1 only
+uvicorn points_predict.app:app     # part 1 + 2
+uvicorn licensed_gaming.app:app    # part 1 + 3
 ```
 
-Configuration is env vars with prefix `FLE_` (see `app/config.py`). With `FLE_ENV=production`, `FLE_TOKEN_SECRET` and `FLE_ADMIN_API_KEY` must be set. Set `FLE_REDIS_URL=` (empty) to use the in-process bus for a single instance.
+Interactive API docs are at `/docs` on each app.
 
-## Guarantees and how they are enforced
+## How the parts fit
 
-| Guarantee | Mechanism |
-|---|---|
-| Every transaction balances | `post_transaction` rejects postings that don't sum to 0, single-leg, zero-amount, or mixed-currency; `reconcile()` re-checks from entries |
-| Wallets never overdraw | Pre-check under row lock + DB `CHECK (allow_negative OR balance >= 0)` |
-| No deadlocks between postings | Accounts locked `FOR UPDATE` in ascending id order; settlement pre-locks all accounts; lock order is always round → accounts; deadlock/serialization errors are retried |
-| Exactly-once money movement | Unique `idempotency_key` per journal transaction + `pg_advisory_xact_lock` on the key; same key + different body → `409 idempotency_conflict` |
-| Exactly-once settlement | Round/bet state machine (`OPEN → LOCKED → SETTLED / CANCELLED`, `PLACED → WON / LOST / REFUNDED`) under `FOR UPDATE`; per-bet settle keys |
-| Settlement can't fail for lack of funds | At bet time the full potential payout moves into escrow (stake from user + reserve from house) |
-| Events never lost or phantom | Outbox row written in the same DB transaction; worker relays with `FOR UPDATE SKIP LOCKED`, at-least-once, dedupe by `event_id` |
-| Fair outcome | Server commits `SHA256(server_seed)` before bets; client seed = hash of all bet seeds at lock; result = HMAC-SHA256 + rejection sampling (no modulo bias); seed revealed at settle; `GET /v1/rounds/{id}/verify` |
+`ledger_core.app.create_app(modules=[...])` takes `Module` objects. A module contributes routers, public event-topic prefixes, deposit guards and a `setup` hook. Parts 2 and 3 are modules. A buyer can write their own module the same way: declare models on `ledger_core.ledger.db.Base`, move money only through `post_transaction`, and drive state with `StateMachine`.
 
-## Money flow (dice, `reserve = potential_payout − stake`)
+```python
+from ledger_core.app import create_app
+from points_predict.module import module as points
+app = create_app(settings, modules=[points()])
+```
 
-| Step | user | house | escrow |
-|---|---|---|---|
-| place | −stake | −reserve | +potential |
-| win | +potential | | −potential |
-| lose | | +potential | −potential |
-| refund (cancel) | +stake | +reserve | −potential |
+## Tests (112)
 
-## API
-
-All mutating endpoints need an `Idempotency-Key` header (8-128 chars). Replays return the original result with `Idempotent-Replayed: true`.
-
-| Method | Path | Auth |
+| Package | Tests | Highlights |
 |---|---|---|
-| POST | `/v1/accounts` | Bearer |
-| GET | `/v1/accounts/me`, `/v1/accounts/me/entries` | Bearer |
-| POST | `/v1/withdrawals`, `/v1/transfers` | Bearer + key |
-| GET | `/v1/rounds/{id}`, `/v1/rounds/{id}/verify` | public |
-| POST | `/v1/rounds/{id}/bets` | Bearer + key |
-| GET | `/v1/rounds/{id}/bets/me` | Bearer |
-| POST | `/v1/admin/deposits`, `/v1/admin/house/fund` | `X-Admin-Key` + key |
-| POST | `/v1/admin/rounds`, `/v1/admin/rounds/{id}/lock\|settle\|cancel` | `X-Admin-Key` |
-| GET | `/v1/admin/reconciliation`, `/v1/admin/system-accounts` | `X-Admin-Key` |
-| GET | `/v1/stream/sse?topics=round.,bet.` | optional Bearer |
-| WS | `/v1/stream/ws?token=...&topics=...` | optional token |
+| ledger_core | 15 | 50 parallel withdrawals never overdraw; opposite-direction transfers don't deadlock; 25 duplicate requests → 1 posting; outbox retry and ordering; non-cashable currencies |
+| points_predict | 30 | Pari-mutuel conservation on random pools; concurrent predictions + duplicates; void/no-winner refunds; daily bonus once per day; app refuses to start if points are cashable |
+| licensed_gaming | 67 | Chi-square uniformity, no modulo bias, RTP simulation; pinned RNG vectors (OpenSSL cross-checked); full state tables; concurrent bets vs a loss limit (exactly 5 of 10 pass); geo-block fails closed |
 
-Bearer tokens are `<user_id>.<HMAC>`; generate with `app.gateway.auth.issue_token(user_id, secret)`. Replace `verify_token` with a JWT/OIDC validator for real deployments.
+## Legal note
 
-Stream routing: `round.*` events are public; `bet.*` / `ledger.*` events go only to users listed in the event's `audience` (stripped before delivery). Slow clients are dropped (SSE `event: overflow`, WS close 1013) and should re-sync via REST.
+`licensed_gaming` blocks Thailand (`TH`) by default and fails closed when the country is unknown. Real-money gambling software must only be supplied to operators licensed where they serve players. Get legal advice for each market before selling parts 2 or 3. Part 2 must stay free-to-play: its points can't be withdrawn or transferred, and the app refuses to start otherwise.
 
-## Tests
-
-| File | Covers |
-|---|---|
-| `test_concurrency.py` | 50 parallel withdrawals (exactly 33 succeed), opposite-direction transfers (no deadlock), random transfer storm (money conserved), parallel bets racing a lock |
-| `test_idempotency.py` | replay, conflicting replay, 25 concurrent duplicates → 1 posting, bet replay after lock, settle exactly once |
-| `test_state_transition.py` | full transition table, lifecycle enforcement, cancel refunds |
-| `test_rng_fairness.py` | commit/verify, tamper detection, chi-square uniformity, no modulo bias, simulated RTP ≈ 99% |
-| `test_outbox_and_api.py` | outbox ordering + retry, hub audience routing, end-to-end round over HTTP |
-
-## Known limits / next steps
-
-- `house` and `escrow` rows are hot spots: every bet locks them. For high throughput, shard them (N sub-accounts chosen by hash) or batch bets per round.
-- Server seeds are stored in plaintext until reveal; encrypt at rest (KMS) in production.
-- Schema is created with `create_all`; add Alembic migrations before the first production deploy.
-- Dead-lettered outbox rows (`attempts >= FLE_OUTBOX_MAX_ATTEMPTS`) need an operator replay tool.
+Choose and add a LICENSE file before distributing.
