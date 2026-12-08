@@ -158,7 +158,9 @@ async def test_concurrent_predictions_are_safe_and_idempotent(sm, points: Points
 
     await run_in_transaction(sm, lambda s: points.close_market(s, m.id))
     await run_in_transaction(sm, lambda s: points.resolve_market(s, m.id, 2))
-    assert sum([await balance_of(sm, u, currency=PTS) for u in users]) == 8 * 500
+    users_total = sum([await balance_of(sm, u, currency=PTS) for u in users])
+    dust = await balance_of(sm, "system", AccountKind.OPERATOR, PTS)  # rounding remainder (rake is 0)
+    assert users_total + dust == 8 * 500 and 0 <= dust < 8
     assert (await run_in_transaction(sm, lambda s: reconcile(s, PTS))).ok
 
 
@@ -219,3 +221,12 @@ async def test_module_refuses_to_start_with_cashable_points(engine) -> None:
     with pytest.raises(RuntimeError, match="NON_CASHABLE"):
         async with api_client(modules=[module(PointsSettings())], settings=points_test_settings(non_cashable_currencies=[])):
             pass
+
+
+async def test_markets_are_tenant_isolated(sm, points: PointsService) -> None:
+    from ledger_core.ledger.errors import NotFound
+
+    m = await run_in_transaction(sm, lambda s: points.open_market(s, title="t", outcomes=["a", "b"]), tenant="acme")
+    with pytest.raises(NotFound):
+        await run_in_transaction(sm, lambda s: points.get_market(s, m.id), tenant="globex")
+    assert (await run_in_transaction(sm, lambda s: points.get_market(s, m.id), tenant="acme")).id == m.id

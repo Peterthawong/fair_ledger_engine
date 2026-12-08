@@ -10,6 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from ledger_core.ledger.db import Base
 from ledger_core.ledger.models import pg_enum, utcnow
 from ledger_core.ledger.state_machine import StateMachine
+from ledger_core.ledger.tenancy import TenantScoped, tenant_for_insert
 
 
 class RoundState(enum.StrEnum):
@@ -51,7 +52,7 @@ BET_SM: StateMachine[BetState] = StateMachine(
 )
 
 
-class Round(Base):
+class Round(TenantScoped, Base):
     __tablename__ = "gaming_rounds"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -73,7 +74,7 @@ class Round(Base):
         return self.state in (RoundState.SETTLED, RoundState.CANCELLED)
 
 
-class Bet(Base):
+class Bet(TenantScoped, Base):
     __tablename__ = "gaming_bets"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -99,11 +100,12 @@ class Bet(Base):
     )
 
 
-class PlayerProfile(Base):
+class PlayerProfile(TenantScoped, Base):
     """Responsible-gaming / compliance state per player. Locked FOR UPDATE on every bet."""
 
     __tablename__ = "gaming_player_profiles"
 
+    tenant_id: Mapped[str] = mapped_column(String(32), primary_key=True, default=tenant_for_insert)
     user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     kyc_status: Mapped[KycStatus] = mapped_column(pg_enum(KycStatus, "gaming_kyc_status"), default=KycStatus.PENDING)
     country: Mapped[str | None] = mapped_column(String(2))  # ISO-3166 alpha-2 from KYC

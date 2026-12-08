@@ -31,6 +31,7 @@ from .errors import (
     UnbalancedTransaction,
 )
 from .models import Account, AccountKind, Entry, JournalTransaction, OutboxEvent
+from .tenancy import current_tenant
 
 SYSTEM_OWNER = "system"
 
@@ -71,7 +72,9 @@ def add_outbox(session: AsyncSession, topic: str, payload: dict[str, Any]) -> Ou
 
 async def acquire_key_lock(session: AsyncSession, key: str) -> None:
     """Serialise concurrent requests that share an idempotency key (released at commit/rollback)."""
-    await session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": key})
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": f"{current_tenant()}:{key}"}
+    )
 
 
 async def find_transaction(session: AsyncSession, idempotency_key: str) -> JournalTransaction | None:

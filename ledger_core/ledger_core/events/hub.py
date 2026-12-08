@@ -14,6 +14,8 @@ import logging
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from ledger_core.ledger.tenancy import DEFAULT_TENANT
+
 from .publisher import Envelope, EventBus
 
 log = logging.getLogger(__name__)
@@ -23,16 +25,22 @@ DEFAULT_TOPICS = ("",)  # empty prefix = every topic the subscriber is allowed t
 
 @dataclass(eq=False)
 class Subscription:
+    tenant_id: str
     user_id: str | None
     topics: tuple[str, ...]
     queue: asyncio.Queue[Envelope | None]
     public_prefixes: tuple[str, ...] = ()
+    admin: bool = False  # sees every event of its tenant, including private ones
     overflowed: bool = field(default=False)
 
     def wants(self, env: Envelope) -> bool:
         topic = env.get("topic", "")
+        if env.get("tenant_id", DEFAULT_TENANT) != self.tenant_id:
+            return False  # never cross tenants
         if not any(topic.startswith(p) for p in self.topics):
             return False
+        if self.admin:
+            return True
         audience = (env.get("payload") or {}).get("audience")
         if audience is None:
             return any(topic.startswith(p) for p in self.public_prefixes)
@@ -85,9 +93,16 @@ class EventHub:
 
     @asynccontextmanager
     async def subscription(
-        self, *, user_id: str | None, topics: Sequence[str] = DEFAULT_TOPICS
+        self,
+        *,
+        user_id: str | None,
+        topics: Sequence[str] = DEFAULT_TOPICS,
+        tenant_id: str = DEFAULT_TENANT,
+        admin: bool = False,
     ) -> AsyncIterator[Subscription]:
         sub = Subscription(
+            tenant_id=tenant_id,
+            admin=admin,
             user_id=user_id,
             topics=tuple(topics) or DEFAULT_TOPICS,
             queue=asyncio.Queue(self._queue_size),

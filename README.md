@@ -4,7 +4,7 @@ Three products on one double-entry ledger core. Each folder is its own Python pa
 
 | Part | Folder | What it is | Who buys it |
 |---|---|---|---|
-| 1 | [`ledger_core/`](ledger_core/) | Wallet / points ledger: double-entry, row locking, idempotency, transactional outbox, WebSocket/SSE | Loyalty programs, in-game currency, marketplace escrow, tipping, any app that moves balances |
+| 1 | [`ledger_core/`](ledger_core/) | Wallet / points ledger: double-entry, row locking, idempotency, transactional outbox, WebSocket/SSE, **multi-tenant with PostgreSQL RLS**, admin console at `/admin` | Loyalty programs, in-game currency, marketplace escrow, tipping, any app that moves balances |
 | 2 | [`points_predict/`](points_predict/) | Free-to-play pari-mutuel prediction markets in **non-cashable** points | Brands, sports fan communities, media, marketing campaigns |
 | 3 | [`licensed_gaming/`](licensed_gaming/) | Provably fair dice (commit-reveal) + KYC gate, geo-blocking, responsible-gaming limits, self-exclusion, RNG lab doc | Operators that hold a gambling licence in the jurisdiction they serve |
 
@@ -29,7 +29,9 @@ uvicorn points_predict.app:app     # part 1 + 2
 uvicorn licensed_gaming.app:app    # part 1 + 3
 ```
 
-Interactive API docs are at `/docs` on each app.
+Interactive API docs are at `/docs` on each app. The admin console is at `/admin` (sign in with the admin key; dev default `dev-admin-key-change-me`).
+
+One deployment can serve many clients (`FLE_MULTI_TENANT=true`). Each tenant gets its own admin key and token secret, and isolation is enforced by both the ORM and PostgreSQL row-level security. See [`ledger_core/README.md`](ledger_core/README.md#multi-tenancy).
 
 ## How the parts fit
 
@@ -41,12 +43,12 @@ from points_predict.module import module as points
 app = create_app(settings, modules=[points()])
 ```
 
-## Tests (112)
+## Tests (122)
 
 | Package | Tests | Highlights |
 |---|---|---|
-| ledger_core | 15 | 50 parallel withdrawals never overdraw; opposite-direction transfers don't deadlock; 25 duplicate requests → 1 posting; outbox retry and ordering; non-cashable currencies |
-| points_predict | 30 | Pari-mutuel conservation on random pools; concurrent predictions + duplicates; void/no-winner refunds; daily bonus once per day; app refuses to start if points are cashable |
+| ledger_core | 24 | 50 parallel withdrawals never overdraw; opposite-direction transfers don't deadlock; 25 duplicate requests → 1 posting; outbox retry and ordering; non-cashable currencies; tenant isolation (ORM, RLS with a non-superuser role, tokens, hub, platform API, key rotation) |
+| points_predict | 31 | Pari-mutuel conservation on random pools; concurrent predictions + duplicates; void/no-winner refunds; daily bonus once per day; app refuses to start if points are cashable; markets isolated per tenant |
 | licensed_gaming | 67 | Chi-square uniformity, no modulo bias, RTP simulation; pinned RNG vectors (OpenSSL cross-checked); full state tables; concurrent bets vs a loss limit (exactly 5 of 10 pass); geo-block fails closed |
 
 ## Legal note

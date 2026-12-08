@@ -24,6 +24,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
+from .tenancy import TenantScoped
 
 
 def utcnow() -> datetime:
@@ -43,7 +44,7 @@ class AccountKind(enum.StrEnum):
     EXTERNAL = "external"  # the outside world (cash-in / cash-out, point issuance); may go negative
 
 
-class Account(Base):
+class Account(TenantScoped, Base):
     __tablename__ = "accounts"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -55,26 +56,28 @@ class Account(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, server_default=func.now())
 
     __table_args__ = (
-        UniqueConstraint("owner_id", "kind", "currency", name="uq_account_owner_kind_currency"),
+        UniqueConstraint("tenant_id", "owner_id", "kind", "currency", name="uq_account_owner_kind_currency"),
         # Last line of defence: even a buggy code path cannot overdraw a wallet.
         CheckConstraint("allow_negative OR balance >= 0", name="ck_account_non_negative"),
     )
 
 
-class JournalTransaction(Base):
+class JournalTransaction(TenantScoped, Base):
     """One balanced journal transaction. ``idempotency_key`` makes every posting exactly-once."""
 
     __tablename__ = "ledger_transactions"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    idempotency_key: Mapped[str] = mapped_column(String(200), unique=True)
+    idempotency_key: Mapped[str] = mapped_column(String(200))
     request_hash: Mapped[str] = mapped_column(String(64))
     kind: Mapped[str] = mapped_column(String(32))
     reference: Mapped[str | None] = mapped_column(String(128))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, server_default=func.now())
 
+    __table_args__ = (UniqueConstraint("tenant_id", "idempotency_key", name="uq_tx_tenant_idempotency_key"),)
 
-class Entry(Base):
+
+class Entry(TenantScoped, Base):
     """Immutable ledger line. Sum of ``amount`` per transaction is always 0."""
 
     __tablename__ = "ledger_entries"
@@ -92,7 +95,7 @@ class Entry(Base):
     )
 
 
-class OutboxEvent(Base):
+class OutboxEvent(TenantScoped, Base):
     """Transactional outbox: written in the same DB transaction as the state change it describes."""
 
     __tablename__ = "outbox_events"
@@ -109,3 +112,21 @@ class OutboxEvent(Base):
     __table_args__ = (
         Index("ix_outbox_unpublished", "id", postgresql_where=text("published_at IS NULL")),
     )
+
+
+class Tenant(Base):
+    """A client of the platform (not tenant-scoped itself).
+
+    ``admin_key_hash`` is SHA-256 of the tenant's admin API key; the key is shown once on creation.
+    ``token_secret`` signs the tenant's user tokens and must be readable by the server, so protect
+    this table (encrypt the column with KMS in production).
+    """
+
+    __tablename__ = "tenants"
+
+    slug: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    admin_key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    token_secret: Mapped[str] = mapped_column(String(128))
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, server_default=func.now())

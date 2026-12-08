@@ -23,8 +23,18 @@ class Settings(BaseSettings):
     redis_url: str | None = "redis://localhost:6379/0"
     redis_channel_prefix: str = "fle:"
 
+    # Single-tenant mode: the admin key / token secret of the one "default" tenant.
     token_secret: str = _DEV_TOKEN_SECRET
     admin_api_key: str = _DEV_ADMIN_KEY
+
+    # Multi-tenant mode: tenants (with their own keys) are created through the platform API,
+    # which is enabled only when platform_api_key is set.
+    multi_tenant: bool = False
+    platform_api_key: str | None = None
+    tenant_cache_ttl: float = 10.0
+    # Install PostgreSQL row-level-security policies at startup (needs a non-superuser app role
+    # to take effect; see README).
+    enable_rls: bool = False
 
     # Amounts are integer minor units (satang / cents / points)
     default_currency: str = "THB"
@@ -42,8 +52,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _check_secrets(self) -> "Settings":
-        if self.env == "production" and (
+        if self.env == "production" and not self.multi_tenant and (
             self.token_secret == _DEV_TOKEN_SECRET or self.admin_api_key == _DEV_ADMIN_KEY
         ):
             raise ValueError("FLE_TOKEN_SECRET and FLE_ADMIN_API_KEY must be set in production")
+        if self.multi_tenant and not self.platform_api_key:
+            raise ValueError("FLE_PLATFORM_API_KEY is required when FLE_MULTI_TENANT=true")
         return self

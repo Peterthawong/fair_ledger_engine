@@ -39,7 +39,7 @@ class ComplianceService:
 
     async def get_profile(self, session: AsyncSession, user_id: str, *, lock: bool = False) -> PlayerProfile:
         await session.execute(
-            pg_insert(PlayerProfile).values(user_id=user_id).on_conflict_do_nothing(index_elements=["user_id"])
+            pg_insert(PlayerProfile).values(user_id=user_id).on_conflict_do_nothing(index_elements=["tenant_id", "user_id"])
         )
         stmt = select(PlayerProfile).where(PlayerProfile.user_id == user_id).execution_options(populate_existing=True)
         if lock:

@@ -8,6 +8,7 @@ from fastapi import Depends, Header, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ledger_core.config import Settings
+from ledger_core.gateway.auth import public_tenant
 from ledger_core.ledger.db import run_in_transaction
 
 T = TypeVar("T")
@@ -34,13 +35,25 @@ def mark_replay(response: Response, created: bool) -> None:
 
 
 class Tx:
-    """Per-request helper: ``await tx(lambda s: ...)`` runs in one retried DB transaction."""
+    """Per-request helper: ``await tx(lambda s: ...)`` runs in one retried DB transaction.
+
+    The transaction is scoped to the request's tenant: the one proven by the admin key or user
+    token (``request.state.tenant``), else the public ``X-Tenant`` (multi-tenant mode only).
+    """
 
     def __init__(self, request: Request) -> None:
+        self._request = request
         self._sm = request.app.state.sessionmaker
 
+    async def tenant(self) -> str:
+        tenant = getattr(self._request.state, "tenant", None)
+        if tenant is None:
+            tenant = await public_tenant(self._request)
+            self._request.state.tenant = tenant
+        return tenant
+
     async def __call__(self, fn: Callable[[AsyncSession], Awaitable[T]]) -> T:
-        return await run_in_transaction(self._sm, fn)
+        return await run_in_transaction(self._sm, fn, tenant=await self.tenant())
 
 
 def get_settings(request: Request) -> Settings:

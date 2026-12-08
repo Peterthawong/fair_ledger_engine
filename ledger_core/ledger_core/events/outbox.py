@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ledger_core.ledger.models import OutboxEvent
+from ledger_core.ledger.tenancy import ALL_TENANTS, set_db_tenant, tenant_scope
 
 from .publisher import Envelope, EventBus
 
@@ -27,6 +28,7 @@ log = logging.getLogger(__name__)
 def to_envelope(ev: OutboxEvent) -> Envelope:
     return {
         "event_id": str(ev.event_id),
+        "tenant_id": ev.tenant_id,
         "sequence": ev.id,
         "topic": ev.topic,
         "created_at": ev.created_at.isoformat() if ev.created_at else None,
@@ -51,8 +53,13 @@ class OutboxWorker:
         self.max_attempts = max_attempts
 
     async def run_once(self) -> int:
-        """Publish one batch. Returns the number of events published."""
+        """Publish one batch (all tenants). Returns the number of events published."""
+        with tenant_scope(ALL_TENANTS):
+            return await self._run_once()
+
+    async def _run_once(self) -> int:
         async with self._sm() as session, session.begin():
+            await set_db_tenant(session, ALL_TENANTS)
             rows = (
                 await session.execute(
                     select(OutboxEvent)

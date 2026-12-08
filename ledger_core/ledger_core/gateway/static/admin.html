@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ledger admin</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --text: #1b1f24; --muted: #5f6b7a; --line: #dfe3e8;
+    --accent: #2457d6; --ok: #1f7a4d; --bad: #b42318; --code: #f0f2f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111418; --panel: #1a1e24; --text: #e6e9ee; --muted: #98a2b3; --line: #2b313a;
+            --accent: #7aa2ff; --ok: #4cc38a; --bad: #ff7b72; --code: #232830; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  header .who { color: var(--muted); font-size: 13px; }
+  nav { display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap; }
+  nav button { background: none; border: 1px solid transparent; color: var(--muted); padding: 6px 10px; border-radius: 6px; cursor: pointer; font: inherit; }
+  nav button.active { color: var(--text); border-color: var(--line); background: var(--bg); }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; }
+  section.tab { display: none; } section.tab.active { display: block; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .card h2 { font-size: 14px; margin: 0 0 12px; font-weight: 600; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+  input, select { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+  .row { display: flex; gap: 8px; align-items: end; } .row > * { flex: 1; }
+  button.primary, button.secondary { margin-top: 12px; padding: 7px 14px; border-radius: 6px; font: inherit; cursor: pointer; border: 1px solid var(--accent); }
+  button.primary { background: var(--accent); color: #fff; } button.secondary { background: none; color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.clickable { cursor: pointer; } tr.clickable:hover td { background: var(--bg); }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  pre { background: var(--code); padding: 10px; border-radius: 6px; overflow: auto; max-height: 320px; font-size: 12px; margin: 8px 0 0; white-space: pre-wrap; word-break: break-all; }
+  .muted { color: var(--muted); } .ok { color: var(--ok); } .bad { color: var(--bad); }
+  .stat { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #login { max-width: 380px; margin: 12vh auto; }
+  #toast { position: fixed; bottom: 20px; right: 20px; max-width: 420px; padding: 10px 14px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); display: none; box-shadow: 0 4px 16px rgba(0,0,0,.12); }
+  #feed { max-height: 60vh; overflow: auto; }
+  code.payload { display: block; max-width: 640px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  code.payload:hover { white-space: pre-wrap; word-break: break-all; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px; }
+</style>
+</head>
+<body>
+
+<div id="login" class="card">
+  <h2>Ledger admin</h2>
+  <p class="muted">Enter your tenant admin key. It is kept only in this browser tab.</p>
+  <label for="key">Admin API key</label>
+  <input id="key" type="password" autocomplete="off">
+  <button class="primary" id="loginBtn">Sign in</button>
+  <p id="loginErr" class="bad"></p>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <h1>Ledger admin</h1>
+    <span class="who" id="who"></span>
+    <nav id="nav"></nav>
+    <button class="secondary" id="logout" style="margin:0">Sign out</button>
+  </header>
+  <main>
+    <section class="tab" data-tab="Overview">
+      <div class="grid" id="sysCards"></div>
+      <div class="card">
+        <h2>Reconciliation</h2>
+        <div class="row"><div><label>Currency</label><input id="recCur"></div><div><button class="secondary" id="recBtn">Run check</button></div></div>
+        <div id="recOut"></div>
+      </div>
+    </section>
+
+    <section class="tab" data-tab="Accounts">
+      <div class="card">
+        <h2>Find accounts</h2>
+        <div class="row">
+          <div><label>Owner (prefix)</label><input id="qOwner" placeholder="alice"></div>
+          <div><label>Kind</label><select id="qKind"><option value="">any</option><option>user</option><option>operator</option><option>escrow</option><option>external</option></select></div>
+          <div><label>Currency</label><input id="qCur"></div>
+          <div><button class="primary" id="qBtn">Search</button></div>
+        </div>
+        <div id="accOut"></div>
+      </div>
+      <div class="card" id="entriesCard" hidden><h2 id="entriesTitle">Entries</h2><div id="entriesOut"></div></div>
+    </section>
+
+    <section class="tab" data-tab="Money">
+      <div class="grid">
+        <form class="card" data-action="deposit">
+          <h2>Credit a user (deposit / grant)</h2>
+          <label>User ID</label><input name="user_id" required>
+          <label>Amount (minor units)</label><input name="amount" type="number" min="1" required>
+          <label>Currency</label><input name="currency" data-default-currency>
+          <label>Reference</label><input name="reference">
+          <button class="primary">Post deposit</button>
+        </form>
+        <form class="card" data-action="fund">
+          <h2>Fund operator account</h2>
+          <label>Amount (minor units)</label><input name="amount" type="number" min="1" required>
+          <label>Currency</label><input name="currency" data-default-currency>
+          <button class="primary">Post</button>
+        </form>
+        <form class="card" data-action="token">
+          <h2>Mint a user token</h2>
+          <label>User ID</label><input name="user_id" required>
+          <button class="primary">Mint</button>
+          <pre id="tokenOut" hidden></pre>
+        </form>
+      </div>
+    </section>
+
+    <section class="tab" data-tab="Live">
+      <div class="card">
+        <h2>Live events <span class="pill" id="feedState">disconnected</span></h2>
+        <div class="row"><div><label>Topic prefixes (comma-separated, blank = all)</label><input id="feedTopics"></div>
+          <div><button class="primary" id="feedBtn">Connect</button></div></div>
+        <div id="feed"><table><thead><tr><th>Time</th><th>Topic</th><th>Payload</th></tr></thead><tbody id="feedBody"></tbody></table></div>
+      </div>
+    </section>
+
+    <section class="tab" data-tab="Markets" data-module="points_predict">
+      <div class="grid">
+        <form class="card" data-action="marketOpen">
+          <h2>Open market</h2>
+          <label>Title</label><input name="title" required>
+          <label>Outcomes (comma-separated)</label><input name="outcomes" placeholder="Home, Away, Draw" required>
+          <label>Closes at (optional)</label><input name="closes_at" type="datetime-local">
+          <label>Rake (basis points, optional)</label><input name="rake_bp" type="number" min="0" max="9999">
+          <button class="primary">Open</button>
+        </form>
+        <form class="card" data-action="marketOp">
+          <h2>Manage market</h2>
+          <label>Market ID</label><input name="id" required>
+          <label>Winning outcome index (for resolve)</label><input name="winning_outcome" type="number" min="0">
+          <div class="row">
+            <button class="secondary" name="op" value="view">View</button>
+            <button class="secondary" name="op" value="close">Close</button>
+            <button class="primary" name="op" value="resolve">Resolve</button>
+            <button class="secondary" name="op" value="void">Void</button>
+          </div>
+        </form>
+      </div>
+      <div class="card"><h2>Result</h2><pre id="marketOut" class="muted">—</pre></div>
+    </section>
+
+    <section class="tab" data-tab="Gaming" data-module="licensed_gaming">
+      <div class="grid">
+        <form class="card" data-action="roundOp">
+          <h2>Rounds</h2>
+          <label>Round ID (blank to open a new round)</label><input name="id">
+          <label>Currency (new round)</label><input name="currency" data-default-currency>
+          <div class="row">
+            <button class="primary" name="op" value="open">Open</button>
+            <button class="secondary" name="op" value="lock">Lock</button>
+            <button class="secondary" name="op" value="settle">Settle</button>
+            <button class="secondary" name="op" value="cancel">Cancel</button>
+            <button class="secondary" name="op" value="verify">Verify</button>
+          </div>
+        </form>
+        <form class="card" data-action="player">
+          <h2>Player compliance</h2>
+          <label>User ID</label><input name="user_id" required>
+          <div class="row">
+            <div><label>KYC</label><select name="kyc_status"><option value="">(unchanged)</option><option>verified</option><option>pending</option><option>rejected</option></select></div>
+            <div><label>Country (ISO-2)</label><input name="country" maxlength="2"></div>
+          </div>
+          <div class="row">
+            <div><label>Max stake</label><input name="max_stake" type="number" min="1"></div>
+            <div><label>Daily loss limit</label><input name="daily_loss_limit" type="number" min="1"></div>
+            <div><label>Daily deposit limit</label><input name="daily_deposit_limit" type="number" min="1"></div>
+          </div>
+          <button class="primary">Save</button>
+        </form>
+      </div>
+      <div class="card"><h2>Result</h2><pre id="gamingOut" class="muted">—</pre></div>
+    </section>
+  </main>
+</div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const store = { get: () => { try { return sessionStorage.getItem("fleKey"); } catch { return null; } },
+                set: v => { try { sessionStorage.setItem("fleKey", v); } catch {} },
+                clear: () => { try { sessionStorage.removeItem("fleKey"); } catch {} } };
+let KEY = store.get(), ME = null, feedAbort = null;
+
+function toast(msg, bad = false) {
+  const t = $("#toast"); t.textContent = msg; t.className = bad ? "bad" : "ok"; t.style.display = "block";
+  clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = "none"), 4000);
+}
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) k === "class" ? (e.className = v) : e.setAttribute(k, v);
+  for (const k of kids) e.append(k instanceof Node ? k : document.createTextNode(String(k ?? "")));
+  return e;
+}
+const fmt = n => (typeof n === "number" ? n.toLocaleString() : n);
+
+async function api(method, path, body, { idem = false, publicRead = false } = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (publicRead) headers["X-Tenant"] = ME.tenant; else headers["X-Admin-Key"] = KEY;
+  if (idem) headers["Idempotency-Key"] = "admin-" + crypto.randomUUID();
+  const r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const msg = data?.error?.message || (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail ?? data));
+    throw new Error(`${r.status}: ${msg}`);
+  }
+  return data;
+}
+
+function table(rows, cols, onClick) {
+  if (!rows.length) return el("p", { class: "muted" }, "Nothing found.");
+  const t = el("table", {}, el("thead", {}, el("tr", {}, ...cols.map(c => el("th", { class: c.num ? "num" : "" }, c.label)))));
+  const tb = el("tbody");
+  for (const r of rows) {
+    const tr = el("tr", onClick ? { class: "clickable" } : {}, ...cols.map(c => el("td", { class: (c.num ? "num " : "") + (c.mono ? "mono" : "") }, c.get ? c.get(r) : fmt(r[c.key]))));
+    if (onClick) tr.addEventListener("click", () => onClick(r));
+    tb.append(tr);
+  }
+  t.append(tb); return t;
+}
+
+async function login() {
+  try {
+    ME = await api("GET", "/v1/admin/whoami");
+  } catch (e) { store.clear(); KEY = null; $("#login").hidden = false; $("#app").hidden = true; $("#loginErr").textContent = e.message; return; }
+  store.set(KEY);
+  $("#login").hidden = true; $("#app").hidden = false;
+  $("#who").textContent = `tenant ${ME.tenant}` + (ME.modules.length ? ` · ${ME.modules.join(", ")}` : "");
+  $$("[data-default-currency]").forEach(i => (i.placeholder = ME.default_currency));
+  $("#recCur").value = ME.default_currency;
+  const nav = $("#nav"); nav.replaceChildren();
+  for (const s of $$("section.tab")) {
+    if (s.dataset.module && !ME.modules.includes(s.dataset.module)) continue;
+    const b = el("button", {}, s.dataset.tab);
+    b.addEventListener("click", () => show(s.dataset.tab)); nav.append(b);
+  }
+  show("Overview");
+}
+function show(name) {
+  $$("section.tab").forEach(s => s.classList.toggle("active", s.dataset.tab === name));
+  $$("#nav button").forEach(b => b.classList.toggle("active", b.textContent === name));
+  if (name === "Overview") loadOverview();
+}
+
+async function loadOverview() {
+  const box = $("#sysCards"); box.replaceChildren(el("p", { class: "muted" }, "Loading…"));
+  try {
+    const accts = await api("GET", "/v1/admin/system-accounts");
+    box.replaceChildren(...accts.map(a => el("div", { class: "card" }, el("div", { class: "muted" }, `${a.kind} · ${a.currency}`), el("div", { class: "stat" }, fmt(a.balance)))));
+  } catch (e) { box.replaceChildren(el("p", { class: "bad" }, e.message)); }
+}
+
+$("#recBtn").addEventListener("click", async () => {
+  const out = $("#recOut");
+  try {
+    const r = await api("GET", "/v1/admin/reconciliation?currency=" + encodeURIComponent($("#recCur").value || ME.default_currency));
+    out.replaceChildren(el("p", { class: r.ok ? "ok" : "bad" }, r.ok ? "Books balance." : "Problems found."),
+      el("pre", {}, JSON.stringify(r, null, 2)));
+  } catch (e) { out.replaceChildren(el("p", { class: "bad" }, e.message)); }
+});
+
+$("#qBtn").addEventListener("click", async () => {
+  const p = new URLSearchParams();
+  if ($("#qOwner").value) p.set("owner_id", $("#qOwner").value);
+  if ($("#qKind").value) p.set("kind", $("#qKind").value);
+  if ($("#qCur").value) p.set("currency", $("#qCur").value);
+  try {
+    const rows = await api("GET", "/v1/admin/accounts?" + p);
+    $("#accOut").replaceChildren(table(rows, [
+      { label: "Owner", key: "owner_id", mono: true }, { label: "Kind", key: "kind" },
+      { label: "Currency", key: "currency" }, { label: "Balance", key: "balance", num: true },
+    ], loadEntries));
+  } catch (e) { toast(e.message, true); }
+});
+
+async function loadEntries(a) {
+  $("#entriesCard").hidden = false;
+  $("#entriesTitle").textContent = `Entries · ${a.owner_id} (${a.kind}, ${a.currency})`;
+  try {
+    const rows = await api("GET", `/v1/admin/accounts/${a.id}/entries?limit=100`);
+    $("#entriesOut").replaceChildren(table(rows, [
+      { label: "#", key: "id", num: true }, { label: "Time", get: r => new Date(r.created_at).toLocaleString() },
+      { label: "Transaction", key: "transaction_id", mono: true },
+      { label: "Amount", key: "amount", num: true }, { label: "Balance after", key: "balance_after", num: true },
+    ]));
+  } catch (e) { toast(e.message, true); }
+}
+
+function formData(form) {
+  const o = {};
+  for (const i of $$("input,select", form)) {
+    if (!i.name || i.value === "") continue;
+    o[i.name] = i.type === "number" ? Number(i.value) : i.value;
+  }
+  return o;
+}
+
+const actions = {
+  async deposit(d) {
+    const r = await api("POST", "/v1/admin/deposits", d, { idem: true });
+    return `Deposit posted. ${d.user_id} balance: ${fmt(r.balance)}`;
+  },
+  async fund(d) {
+    const r = await api("POST", "/v1/admin/operator/fund", d, { idem: true });
+    loadOverview();
+    return `Operator balance: ${fmt(r.balance)}`;
+  },
+  async token(d) {
+    const r = await api("POST", "/v1/admin/tokens", d);
+    const pre = $("#tokenOut"); pre.hidden = false; pre.textContent = r.token;
+  },
+  async marketOpen(d) {
+    d.outcomes = String(d.outcomes).split(",").map(s => s.trim()).filter(Boolean);
+    if (d.closes_at) d.closes_at = new Date(d.closes_at).toISOString();
+    $("#marketOut").textContent = JSON.stringify(await api("POST", "/v1/admin/markets", d), null, 2);
+  },
+  async marketOp(d, op) {
+    const id = encodeURIComponent(d.id); let r;
+    if (op === "view") r = await api("GET", `/v1/markets/${id}`, null, { publicRead: true });
+    else if (op === "resolve") r = await api("POST", `/v1/admin/markets/${id}/resolve`, { winning_outcome: d.winning_outcome ?? 0 });
+    else r = await api("POST", `/v1/admin/markets/${id}/${op}`);
+    $("#marketOut").textContent = JSON.stringify(r, null, 2);
+  },
+  async roundOp(d, op) {
+    let r;
+    if (op === "open") r = await api("POST", "/v1/admin/rounds", d.currency ? { currency: d.currency } : {});
+    else if (!d.id) throw new Error("Round ID is required");
+    else if (op === "verify") r = await api("GET", `/v1/rounds/${encodeURIComponent(d.id)}/verify`, null, { publicRead: true });
+    else r = await api("POST", `/v1/admin/rounds/${encodeURIComponent(d.id)}/${op}`);
+    if (r?.id) $("[name=id]", $("[data-action=roundOp]")).value = r.id;
+    $("#gamingOut").textContent = JSON.stringify(r, null, 2);
+  },
+  async player(d) {
+    const { user_id, ...fields } = d;
+    if (fields.country) fields.country = fields.country.toUpperCase();
+    $("#gamingOut").textContent = JSON.stringify(await api("PUT", `/v1/admin/gaming/players/${encodeURIComponent(user_id)}`, fields), null, 2);
+  },
+};
+
+for (const form of $$("form[data-action]")) {
+  form.addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const op = ev.submitter?.value;
+    try { const msg = await actions[form.dataset.action](formData(form), op); toast(msg || "Done"); }
+    catch (e) { toast(e.message, true); }
+  });
+}
+
+// Live feed: fetch + manual SSE parsing so the admin key can travel in a header.
+$("#feedBtn").addEventListener("click", async () => {
+  if (feedAbort) { feedAbort.abort(); feedAbort = null; return; }
+  feedAbort = new AbortController();
+  const state = $("#feedState"), btn = $("#feedBtn");
+  const topics = $("#feedTopics").value.trim();
+  try {
+    const r = await fetch("/v1/admin/stream" + (topics ? "?topics=" + encodeURIComponent(topics) : ""),
+      { headers: { "X-Admin-Key": KEY }, signal: feedAbort.signal });
+    if (!r.ok) throw new Error("stream " + r.status);
+    state.textContent = "live"; state.className = "pill ok"; btn.textContent = "Disconnect";
+    const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += value; let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+        const data = chunk.split("\n").filter(l => l.startsWith("data: ")).map(l => l.slice(6)).join("\n");
+        if (!data) continue;
+        const env = JSON.parse(data);
+        const body = $("#feedBody");
+        body.prepend(el("tr", {}, el("td", { class: "mono" }, new Date().toLocaleTimeString()),
+          el("td", {}, env.topic), el("td", {}, el("code", { class: "payload" }, JSON.stringify(env.payload)))));
+        while (body.children.length > 200) body.lastChild.remove();
+      }
+    }
+  } catch (e) { if (e.name !== "AbortError") toast(e.message, true); }
+  state.textContent = "disconnected"; state.className = "pill"; btn.textContent = "Connect"; feedAbort = null;
+});
+
+$("#loginBtn").addEventListener("click", () => { KEY = $("#key").value.trim(); if (KEY) login(); });
+$("#key").addEventListener("keydown", e => { if (e.key === "Enter") $("#loginBtn").click(); });
+$("#logout").addEventListener("click", () => { store.clear(); location.reload(); });
+if (KEY) { $("#login").hidden = true; login(); }
+</script>
+</body>
+</html>

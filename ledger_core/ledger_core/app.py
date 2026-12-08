@@ -19,7 +19,10 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
+from importlib import resources
+
 from fastapi import APIRouter, FastAPI
+from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ledger_core.config import Settings
@@ -27,9 +30,11 @@ from ledger_core.events.hub import EventHub
 from ledger_core.events.outbox import OutboxWorker
 from ledger_core.events.publisher import EventBus, InMemoryEventBus, RedisEventBus
 from ledger_core.gateway.errors import register_error_handlers
-from ledger_core.gateway.routers import accounts, admin, stream
+from ledger_core.gateway.routers import accounts, admin, platform, stream
+from ledger_core.gateway.tenants import TenantRegistry
 from ledger_core.ledger import models  # noqa: F401 - register tables on Base.metadata
 from ledger_core.ledger.db import Base, make_engine, make_sessionmaker
+from ledger_core.ledger.tenancy import install_rls
 
 log = logging.getLogger("ledger_core")
 
@@ -67,7 +72,12 @@ def create_app(
         if settings.auto_create_schema:
             async with db.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
+        if settings.enable_rls:
+            async with db.begin() as conn:
+                tables = await conn.run_sync(install_rls)
+            log.info("row-level security enabled on %d tables", len(tables))
         sm = make_sessionmaker(db)
+        app.state.tenants = TenantRegistry(settings, sm, cache_ttl=settings.tenant_cache_ttl)
 
         event_bus: EventBus = bus or (
             RedisEventBus(settings.redis_url, settings.redis_channel_prefix) if settings.redis_url else InMemoryEventBus()
@@ -94,11 +104,11 @@ def create_app(
         app.state.bus = event_bus
         app.state.hub = hub
         app.state.outbox = worker
-        for m in modules:
-            if m.setup:
-                m.setup(app)
-        log.info("started with modules: %s", [m.name for m in modules] or "none")
         try:
+            for m in modules:
+                if m.setup:
+                    m.setup(app)
+            log.info("started with modules: %s", [m.name for m in modules] or "none")
             yield
         finally:
             stop.set()
@@ -114,11 +124,26 @@ def create_app(
     app.state.modules = [m.name for m in modules]
     app.state.deposit_guards = [g for m in modules for g in m.deposit_guards]
     register_error_handlers(app)
-    for r in (accounts.router, admin.router, stream.router):
+    for r in (accounts.router, admin.router, stream.router, platform.router):
         app.include_router(r)
     for m in modules:
         for r in m.routers:
             app.include_router(r)
+
+    admin_html = resources.files("ledger_core.gateway").joinpath("static/admin.html").read_text(encoding="utf-8")
+
+    @app.get("/admin", include_in_schema=False)
+    async def admin_console() -> HTMLResponse:
+        """Self-contained admin console; all data is fetched with the admin key the operator enters."""
+        return HTMLResponse(
+            admin_html,
+            headers={
+                "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                "script-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+                "Cache-Control": "no-store",
+                "Referrer-Policy": "no-referrer",
+            },
+        )
 
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, object]:

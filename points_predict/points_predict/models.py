@@ -12,6 +12,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from ledger_core.ledger.db import Base
 from ledger_core.ledger.models import pg_enum, utcnow
 from ledger_core.ledger.state_machine import StateMachine
+from ledger_core.ledger.tenancy import TenantScoped
 
 
 class MarketState(enum.StrEnum):
@@ -47,7 +48,7 @@ PREDICTION_SM: StateMachine[PredictionState] = StateMachine(
 )
 
 
-class Market(Base):
+class Market(TenantScoped, Base):
     __tablename__ = "points_markets"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -70,7 +71,7 @@ class Market(Base):
         return f"market:{self.id}"
 
 
-class Prediction(Base):
+class Prediction(TenantScoped, Base):
     __tablename__ = "points_predictions"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)

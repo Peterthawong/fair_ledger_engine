@@ -18,18 +18,18 @@ from fastapi import APIRouter, Query, Request, WebSocket, WebSocketDisconnect, s
 from fastapi.responses import StreamingResponse
 
 from ledger_core.events.hub import EventHub, parse_topics
-from ledger_core.gateway.auth import OptionalUser, verify_token
+from ledger_core.gateway.auth import OptionalUser, public_tenant, resolve_token
+from ledger_core.ledger.tenancy import DEFAULT_TENANT
 
 router = APIRouter(prefix="/v1/stream", tags=["stream"])
 
 
-@router.get("/sse")
-async def sse(request: Request, user: OptionalUser, topics: Annotated[str | None, Query()] = None) -> StreamingResponse:
+def sse_response(request: Request, *, tenant: str, user: str | None, topics: str | None, admin: bool = False):
     hub: EventHub = request.app.state.hub
     heartbeat = request.app.state.settings.sse_heartbeat_seconds
 
     async def events() -> AsyncIterator[str]:
-        async with hub.subscription(user_id=user, topics=parse_topics(topics)) as sub:
+        async with hub.subscription(tenant_id=tenant, user_id=user, topics=parse_topics(topics), admin=admin) as sub:
             yield ": connected\n\n"
             while True:
                 if await request.is_disconnected():
@@ -51,22 +51,37 @@ async def sse(request: Request, user: OptionalUser, topics: Annotated[str | None
     )
 
 
+@router.get("/sse")
+async def sse(request: Request, user: OptionalUser, topics: Annotated[str | None, Query()] = None) -> StreamingResponse:
+    tenant = getattr(request.state, "tenant", None) or await public_tenant(request)
+    return sse_response(request, tenant=tenant, user=user, topics=topics)
+
+
 @router.websocket("/ws")
 async def ws(
     websocket: WebSocket,
     token: Annotated[str | None, Query()] = None,
     topics: Annotated[str | None, Query()] = None,
+    tenant: Annotated[str | None, Query()] = None,
 ) -> None:
+    registry = websocket.app.state.tenants
     user: str | None = None
     if token:
-        user = verify_token(token, websocket.app.state.settings.token_secret)
-        if user is None:
+        resolved = await resolve_token(registry, token)
+        if resolved is None:
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
+        tenant, user = resolved
+    elif not registry.multi:
+        tenant = DEFAULT_TENANT
+    elif not tenant or await registry.get(tenant) is None:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+    assert tenant is not None
     hub: EventHub = websocket.app.state.hub
     await websocket.accept()
 
-    async with hub.subscription(user_id=user, topics=parse_topics(topics)) as sub:
+    async with hub.subscription(tenant_id=tenant, user_id=user, topics=parse_topics(topics)) as sub:
 
         async def pump() -> None:
             while (env := await sub.next()) is not None:
