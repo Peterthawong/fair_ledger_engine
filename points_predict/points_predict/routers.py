@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from importlib import resources
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,7 +14,7 @@ from ledger_core.gateway.auth import CurrentUser, require_admin
 from ledger_core.gateway.deps import IdempotencyKey, TxDep, mark_replay
 from ledger_core.gateway.schemas import TransactionOut
 
-from .models import Market, Prediction
+from .models import Market, MarketState, Prediction
 from .service import PointsService
 
 
@@ -87,6 +89,13 @@ class PredictionOut(BaseModel):
         return cls(id=p.id, market_id=p.market_id, outcome=p.outcome, stake=p.stake, payout=p.payout, state=str(p.state))
 
 
+class MyPredictionOut(PredictionOut):
+    market_title: str
+    outcome_label: str
+    market_state: str
+    resolved_outcome: int | None
+
+
 class ResolveIn(BaseModel):
     winning_outcome: int = Field(ge=0)
 
@@ -99,6 +108,23 @@ class LeaderboardRow(BaseModel):
 # ---------------------------------------------------------------- player
 
 markets = APIRouter(prefix="/v1/markets", tags=["points: markets"])
+
+
+@markets.get("", response_model=list[MarketOut])
+async def list_markets(
+    tx: TxDep,
+    points: PointsDep,
+    state: Annotated[list[MarketState] | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> list[MarketOut]:
+    """Markets with live pools. Filter with ``?state=open&state=closed``."""
+
+    async def work(s: AsyncSession) -> list[MarketOut]:
+        ms = await points.list_markets(s, states=state, limit=limit)
+        pools = await points.pools_for(s, ms)
+        return [MarketOut.of(m, pools[m.id]) for m in ms]
+
+    return await tx(work)
 
 
 @markets.get("/{market_id}", response_model=MarketOut)
@@ -153,6 +179,25 @@ async def daily_bonus(user: CurrentUser, tx: TxDep, points: PointsDep, response:
     return out
 
 
+@player.get("/me/predictions", response_model=list[MyPredictionOut])
+async def my_recent_predictions(
+    user: CurrentUser, tx: TxDep, points: PointsDep, limit: Annotated[int, Query(ge=1, le=200)] = 50
+) -> list[MyPredictionOut]:
+    async def work(s: AsyncSession) -> list[MyPredictionOut]:
+        return [
+            MyPredictionOut(
+                **PredictionOut.of(p).model_dump(),
+                market_title=m.title,
+                outcome_label=m.outcomes[p.outcome],
+                market_state=str(m.state),
+                resolved_outcome=m.resolved_outcome,
+            )
+            for p, m in await points.user_predictions(s, user, limit=limit)
+        ]
+
+    return await tx(work)
+
+
 @player.get("/leaderboard", response_model=list[LeaderboardRow])
 async def leaderboard(
     tx: TxDep, points: PointsDep, limit: Annotated[int, Query(ge=1, le=100)] = 20
@@ -204,4 +249,24 @@ async def void_market(market_id: uuid.UUID, tx: TxDep, points: PointsDep) -> Mar
     return await tx(work)
 
 
-ROUTERS = (markets, player, admin)
+# ---------------------------------------------------------------- fan-facing page
+
+page = APIRouter(tags=["points: page"])
+_PLAY_HTML = resources.files("points_predict").joinpath("static/play.html").read_text(encoding="utf-8")
+
+
+@page.get("/play", include_in_schema=False)
+async def play() -> HTMLResponse:
+    """Fan-facing prediction page. Talks to this server's API with the player's bearer token."""
+    return HTMLResponse(
+        _PLAY_HTML,
+        headers={
+            "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; frame-ancestors 'self'",
+            "Cache-Control": "no-cache",
+            "Referrer-Policy": "no-referrer",
+        },
+    )
+
+
+ROUTERS = (markets, player, admin, page)

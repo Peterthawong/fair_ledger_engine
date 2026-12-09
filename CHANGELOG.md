@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1
+
+* **points_predict.**
+  * Fan page at `/play`: live pools and odds, estimated return, daily bonus, picks, leaderboard and live results. Mobile-first, with light and dark themes.
+  * New endpoints: `GET /v1/markets` (list with pools) and `GET /v1/points/me/predictions`.
+  * `python -m points_predict.seed` fills a fresh database with sample data.
+  * `scripts/build_demo.py` builds a standalone online demo (the same page with an in-browser simulation).
+* Screenshots for the listings in `docs/screenshots/`.
+
 ## 0.3.0
 
 * **Migrations.**

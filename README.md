@@ -5,7 +5,7 @@ Three products on one double-entry ledger core. Each folder is its own Python pa
 | Part | Folder | What it is | Who buys it |
 |---|---|---|---|
 | 1 | [`ledger_core/`](ledger_core/) | Wallet / points ledger: double-entry, row locking, idempotency, transactional outbox, WebSocket/SSE, **multi-tenant with PostgreSQL RLS**, admin console at `/admin` | Loyalty programs, in-game currency, marketplace escrow, tipping, any app that moves balances |
-| 2 | [`points_predict/`](points_predict/) | Free-to-play pari-mutuel prediction markets in **non-cashable** points | Brands, sports fan communities, media, marketing campaigns |
+| 2 | [`points_predict/`](points_predict/) | Free-to-play pari-mutuel prediction markets in **non-cashable** points, with a ready fan page at `/play` and a static online demo (`scripts/build_demo.py`) | Brands, sports fan communities, media, marketing campaigns |
 | 3 | [`licensed_gaming/`](licensed_gaming/) | Provably fair dice (commit-reveal) + KYC gate, geo-blocking, responsible-gaming limits, self-exclusion, RNG lab doc | Operators that hold a gambling licence in the jurisdiction they serve |
 
 ```
@@ -50,12 +50,12 @@ from points_predict.module import module as points
 app = create_app(settings, modules=[points()])
 ```
 
-## Tests (125)
+## Tests (126)
 
 | Package | Tests | Highlights |
 |---|---|---|
 | ledger_core | 25 | 50 parallel withdrawals never overdraw; opposite-direction transfers don't deadlock; 25 duplicate requests → 1 posting; outbox retry and ordering; non-cashable currencies; tenant isolation (ORM, RLS with a non-superuser role, tokens, hub, platform API, key rotation); migrations match the models and downgrade cleanly |
-| points_predict | 32 | Pari-mutuel conservation on random pools; concurrent predictions + duplicates; void/no-winner refunds; daily bonus once per day; app refuses to start if points are cashable; markets isolated per tenant |
+| points_predict | 33 | Pari-mutuel conservation on random pools; concurrent predictions + duplicates; void/no-winner refunds; daily bonus once per day; app refuses to start if points are cashable; markets isolated per tenant |
 | licensed_gaming | 68 | Chi-square uniformity, no modulo bias, RTP simulation; pinned RNG vectors (OpenSSL cross-checked); full state tables; concurrent bets vs a loss limit (exactly 5 of 10 pass); geo-block fails closed |
 
 ## Legal note

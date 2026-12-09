@@ -125,6 +125,45 @@ class PointsService:
             totals[outcome] = int(total)
         return totals
 
+    async def pools_for(self, session: AsyncSession, markets: list[Market]) -> dict[uuid.UUID, list[int]]:
+        """Pools for many markets in one query."""
+        out = {m.id: [0] * len(m.outcomes) for m in markets}
+        if not markets:
+            return out
+        rows = (
+            await session.execute(
+                select(Prediction.market_id, Prediction.outcome, func.sum(Prediction.stake))
+                .where(Prediction.market_id.in_(list(out)), Prediction.state != PredictionState.REFUNDED)
+                .group_by(Prediction.market_id, Prediction.outcome)
+            )
+        ).all()
+        for market_id, outcome, total in rows:
+            out[market_id][outcome] = int(total)
+        return out
+
+    async def list_markets(
+        self, session: AsyncSession, *, states: list[MarketState] | None = None, limit: int = 50
+    ) -> list[Market]:
+        stmt = select(Market)
+        if states:
+            stmt = stmt.where(Market.state.in_(states))
+        stmt = stmt.order_by(Market.closes_at.asc().nulls_last(), Market.created_at.desc()).limit(limit)
+        return list((await session.execute(stmt)).scalars().all())
+
+    async def user_predictions(
+        self, session: AsyncSession, user_id: str, *, limit: int = 50
+    ) -> list[tuple[Prediction, Market]]:
+        rows = (
+            await session.execute(
+                select(Prediction, Market)
+                .join(Market, Market.id == Prediction.market_id)
+                .where(Prediction.user_id == user_id)
+                .order_by(Prediction.created_at.desc(), Prediction.id)
+                .limit(limit)
+            )
+        ).all()
+        return [(r[0], r[1]) for r in rows]
+
     async def predictions(
         self, session: AsyncSession, market_id: uuid.UUID, *, user_id: str | None = None
     ) -> list[Prediction]:

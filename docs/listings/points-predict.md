@@ -10,6 +10,12 @@
 
 Let your audience predict match results, award shows or product launches with points, not money. Leaderboards, live updates and zero house risk.
 
+## Try it
+
+**Live demo:** [link to your published demo]. It is the real fan page with simulated fans, and you can settle the match yourself from the demo bar.
+
+Screenshots: `docs/screenshots/play-desktop.png`, `play-phone-result.png`, `play-dark.png`, `admin-live-feed.png`.
+
 ## Description
 
 Prediction games keep fans coming back, but building one properly is harder than it looks. You need:
@@ -31,7 +37,8 @@ Points Predict is a ready-made prediction-market backend. You run the markets; y
   * If nobody picked the winner, or a market is voided, everyone is refunded automatically.
   * An optional rake works as a points sink to control inflation.
 * **Live everywhere.** WebSocket and SSE events for pools, results and each user's own predictions.
-* **Leaderboard** endpoint out of the box.
+* **A fan page included (`/play`).** Mobile-first, live odds, estimated return before confirming, daily bonus, "your picks" and a leaderboard. Restyle it with a few CSS variables.
+* **Sample data in one command** (`python -m points_predict.seed`), so your first demo to a client takes minutes.
 * **Admin console** for opening, closing, resolving and voiding markets, granting points and watching activity live.
 * **Multi-tenant.** Run one deployment for many brands or clients, with isolation enforced by both the ORM and PostgreSQL row-level security.
 * Built on **Ledger Core** (included): a double-entry, exactly-once ledger with migrations, Docker and CI.

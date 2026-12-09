@@ -230,3 +230,30 @@ async def test_markets_are_tenant_isolated(sm, points: PointsService) -> None:
     with pytest.raises(NotFound):
         await run_in_transaction(sm, lambda s: points.get_market(s, m.id), tenant="globex")
     assert (await run_in_transaction(sm, lambda s: points.get_market(s, m.id), tenant="acme")).id == m.id
+
+
+async def test_player_page_and_listing_endpoints(api) -> None:
+    client, _ = api
+    page = await client.get("/play")
+    assert page.status_code == 200 and "Matchday Picks" in page.text and 'window.PP_MODE = "live"' in page.text
+    assert "frame-ancestors" in page.headers["content-security-policy"]
+
+    await client.post("/v1/admin/deposits", json={"user_id": "alice", "amount": 300},
+                      headers={**ADMIN, "Idempotency-Key": "grant-alice-1"})
+    a = (await client.post("/v1/admin/markets", json={"title": "A?", "outcomes": ["x", "y"]}, headers=ADMIN)).json()
+    b = (await client.post("/v1/admin/markets", json={"title": "B?", "outcomes": ["p", "q", "r"]}, headers=ADMIN)).json()
+    await client.post(f"/v1/markets/{a['id']}/predictions", json={"outcome": 1, "stake": 40},
+                      headers={**auth_header("alice"), "Idempotency-Key": "pick-a-0001"})
+    await client.post(f"/v1/admin/markets/{b['id']}/close", headers=ADMIN)
+
+    every = (await client.get("/v1/markets")).json()
+    assert {m["title"] for m in every} == {"A?", "B?"}
+    assert next(m for m in every if m["id"] == a["id"])["pools"] == [0, 40]
+    only_open = (await client.get("/v1/markets?state=open")).json()
+    assert [m["title"] for m in only_open] == ["A?"]
+    assert (await client.get("/v1/markets?state=bogus")).status_code == 422
+
+    mine = (await client.get("/v1/points/me/predictions", headers=auth_header("alice"))).json()
+    assert len(mine) == 1 and mine[0]["market_title"] == "A?" and mine[0]["outcome_label"] == "y"
+    assert mine[0]["market_state"] == "open" and mine[0]["stake"] == 40
+    assert (await client.get("/v1/points/me/predictions")).status_code == 401

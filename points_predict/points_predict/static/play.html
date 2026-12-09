@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matchday Picks</title>
+<meta name="claude:search" content="A free-to-play sports prediction game: fans pick match results with points, watch live pools and odds shift as others predict, then see winners split the pool. Looks like a matchday scoreboard with team-coloured tug-of-war bars, a leaderboard and a list of your picks. Also called a pick'em, prediction market or fan engagement game.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* VOICE everyday fan product, lively but tidy
+   IDEA a matchday scoreboard: big team names, live tug-of-war of the crowd's points
+   PICTURE the featured match as a scoreboard with a segmented pool bar and outcome tiles
+   COLOUR pitch green brand field, white ground, team colours vermilion/cobalt/gold, quiet grey
+   TYPE Barlow Condensed for scores and titles + Inter for text
+   LAYOUT laptop: scoreboard 2/3 + picks/leaderboard column; phone: scoreboard, picks, markets */
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f3,#0d1210);--card:light-dark(#ffffff,#151c19);--ink:light-dark(#101613,#eaf1ec);--mute:light-dark(#5b6762,#93a39b);--line:light-dark(#dde3df,#26302b);--brand:#0b6b3a;--brand-ink:#ffffff;--brand-2:light-dark(#0f8a4b,#29b36b);--o0:#e4572e;--o1:#2f6fde;--o2:#8a8f98;--o3:#d99a00;--o4:#7d4bd6;--o5:#14a3a3;--ok:light-dark(#0f7a40,#3ccf7d);--bad:light-dark(#c2311b,#ff7a63)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:"Barlow Condensed",Inter,system-ui,sans-serif;letter-spacing:-.01em}
+button{font:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--brand-2);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(16px,4vw)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<script>window.PP_MODE = "live";</script>
+
+<style>
+.top{background:var(--brand);color:var(--brand-ink)}
+.top .wrap{display:flex;align-items:center;gap:14px;min-height:64px;flex-wrap:wrap;padding-block:10px}
+.logo{display:flex;align-items:center;gap:10px;font:700 24px/1 "Barlow Condensed",sans-serif;margin-right:auto}
+.bal{display:flex;align-items:baseline;gap:6px;background:rgba(255,255,255,.14);border-radius:999px;padding:6px 14px}
+.bal b{font:700 24px/1 "Barlow Condensed",sans-serif}
+.bonus{border:0;border-radius:999px;padding:10px 16px;background:#fff;color:var(--brand);font-weight:600;min-height:44px}
+.bonus[disabled]{opacity:.7;cursor:default}
+.who{font-size:14px;opacity:.85}
+</style>
+<header class="top">
+  <div class="wrap">
+    <div class="logo">
+      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="13" fill="#fff"/><path d="M15 6l5 3.6-1.9 6h-6.2L10 9.6z" fill="#0b6b3a"/><path d="M5.5 12.5l4.5-2.9 1.9 6-3.2 4.4-3.9-.8zM24.5 12.5l-4.5-2.9-1.9 6 3.2 4.4 3.9-.8zM11 23.8l1.9-4.3h4.2l1.9 4.3a12 12 0 0 1-8 0z" fill="#0b6b3a"/></svg>
+      Matchday Picks
+    </div>
+    <span class="who" id="who"></span>
+    <div class="bal" title="Points have no cash value"><b class="num" id="bal">–</b><span>pts</span></div>
+    <button class="bonus" id="bonus">Daily bonus</button>
+  </div>
+</header>
+
+<style>
+.main{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:20px;padding-block:22px;align-items:start}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px}
+.board{overflow:hidden}
+.board-head{background:linear-gradient(180deg,var(--brand),color-mix(in srgb,var(--brand) 80%,#000));color:#fff;padding:18px 20px 16px}
+.board-meta{display:flex;justify-content:space-between;gap:12px;font-size:14px;opacity:.9;flex-wrap:wrap}
+.board h1{margin:6px 0 0;font-size:clamp(30px,4.4vw,48px);line-height:1.05;text-wrap:balance}
+.state{display:inline-block;padding:2px 10px;border-radius:999px;background:rgba(255,255,255,.18);font-weight:600}
+.tug{display:flex;height:16px;border-radius:999px;overflow:hidden;margin:16px 0 4px;background:rgba(255,255,255,.2)}
+.tug span{transition:flex-grow .6s ease;min-width:3px}
+.pot{display:flex;justify-content:space-between;font-size:14px;opacity:.9}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,104px),1fr));gap:10px;padding:16px 20px}
+.tile{border:2px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);text-align:left;padding:12px 14px;min-height:96px;display:grid;gap:2px;position:relative}
+.tile .lab{font-weight:600;font-size:17px;padding-left:14px;position:relative;overflow-wrap:anywhere;line-height:1.25}
+.tile .lab::before{content:"";position:absolute;left:0;top:.35em;width:9px;height:9px;border-radius:50%;background:var(--c)}
+.tile .mult{font:700 30px/1 "Barlow Condensed",sans-serif}
+.tile .sub{font-size:13px;color:var(--mute)}
+.tile[aria-pressed=true]{border-color:var(--c);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 30%,transparent)}
+.tile.win{border-color:var(--ok)}
+.tile[disabled]{cursor:default}
+.stake{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:0 20px 16px}
+.chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:8px 14px;min-height:44px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.stake input{width:110px;font:16px Inter,sans-serif;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);min-height:44px}
+.go{margin-left:auto;border:0;border-radius:12px;background:var(--brand-2);color:#fff;font-weight:600;padding:12px 22px;min-height:48px}
+.go[disabled]{opacity:.45;cursor:default}
+.est{padding:0 20px 16px;color:var(--mute);font-size:14px;min-height:1.5em}
+.ticker{border-top:1px solid var(--line);padding:10px 20px;font-size:14px;color:var(--mute);display:flex;gap:8px;align-items:center;min-height:44px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--bad);flex:none;animation:blink 1.6s infinite}
+@keyframes blink{50%{opacity:.25}}
+.result{margin:0 20px 16px;padding:12px 14px;border-radius:10px;background:color-mix(in srgb,var(--ok) 14%,transparent);font-weight:600}
+@media(max-width:600px){.tiles{padding:12px;gap:8px}.tile{padding:10px;min-height:84px}.tile .lab{font-size:14px;padding-left:0;overflow-wrap:normal;hyphens:auto}.tile .lab::before{display:none}.tile{border-top:5px solid var(--c)}.tile .mult{font-size:24px}.tile .sub{font-size:13px}.board-head{padding:16px}.stake{padding:0 12px 14px}.est{padding:0 12px 14px}}
+</style>
+<main class="wrap main">
+  <section class="card board" id="board" aria-live="polite">
+    <div class="board-head">
+      <div class="board-meta"><span id="bState" class="state">Loading…</span><span id="bClock"></span></div>
+      <h1 id="bTitle">&nbsp;</h1>
+      <div class="tug" id="bTug"></div>
+      <div class="pot"><span id="bPot"></span><span id="bRake"></span></div>
+    </div>
+    <div class="tiles" id="bTiles"></div>
+    <div id="bResult"></div>
+    <div class="stake" id="bStake">
+      <span style="color:var(--mute);font-size:14px">Stake</span>
+      <button class="chip" data-s="10">10</button><button class="chip" data-s="50">50</button><button class="chip" data-s="100">100</button>
+      <input id="stakeIn" type="number" min="1" inputmode="numeric" aria-label="Stake in points" value="50">
+      <button class="go" id="go" disabled>Pick an outcome</button>
+    </div>
+    <div class="est" id="est"></div>
+    <div class="ticker"><span class="dot"></span><span id="tick">Waiting for the crowd…</span></div>
+  </section>
+
+<style>
+.side{display:grid;gap:20px;align-content:start}
+.side h2{margin:0;font-size:24px;padding:14px 16px 6px}
+.list{list-style:none;margin:0;padding:0 8px 10px}
+.list li{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:9px 8px;border-top:1px solid var(--line);font-size:15px}
+.list li:first-child{border-top:0}
+.list .t{display:grid;min-width:0}
+.list .t span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.list .t span+span{font-size:13px;color:var(--mute)}
+.pill{white-space:nowrap;font-size:13px;font-weight:600;padding:3px 9px;border-radius:999px;background:color-mix(in srgb,var(--mute) 16%,transparent)}
+.pill.won{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+.pill.lost{color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}
+.rank{font:700 20px/1 "Barlow Condensed",sans-serif;width:1.6em;color:var(--mute)}
+.me{background:color-mix(in srgb,var(--brand-2) 12%,transparent);border-radius:8px}
+.empty{color:var(--mute);font-size:14px;padding:6px 16px 16px}
+</style>
+  <aside class="side">
+    <section class="card"><h2>Your picks</h2><ul class="list" id="picks"></ul></section>
+    <section class="card"><h2>Leaderboard</h2><ul class="list" id="board-lb"></ul></section>
+  </aside>
+</main>
+
+<style>
+.more h2{font-size:28px;margin:6px 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:14px;padding-bottom:28px}
+.mk{padding:14px 16px;display:grid;gap:10px;text-align:left;color:var(--ink);border:1px solid var(--line)}
+.mk:hover{border-color:var(--brand-2)}
+.mk.sel{border-color:var(--brand-2);box-shadow:0 0 0 2px var(--brand-2)}
+.mk h3{margin:0;font-size:22px;line-height:1.1}
+.mk .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;font-size:14px;align-items:center}
+.mk .bar{height:6px;border-radius:999px;background:var(--line);grid-column:1/-1;overflow:hidden}
+.mk .bar i{display:block;height:100%;background:var(--c);transition:width .6s}
+.mk .foot{display:flex;justify-content:space-between;font-size:13px;color:var(--mute)}
+.note{color:var(--mute);font-size:13px;padding-bottom:90px}
+</style>
+<section class="wrap more">
+  <h2>All markets</h2>
+  <div class="grid" id="markets"></div>
+  <p class="note" id="note">Points have no cash value, can't be bought, and can't be transferred or withdrawn. Winners split each pool in proportion to their stakes.</p>
+</section>
+
+<style>
+.login{position:fixed;inset:0;background:color-mix(in srgb,var(--bg) 92%,transparent);display:grid;place-items:center;padding:16px;z-index:5}
+.login form{max-width:420px;width:100%;padding:22px;display:grid;gap:10px}
+.login h2{margin:0;font-size:30px}
+.login input{font:16px Inter,sans-serif;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--card);padding:12px 18px;border-radius:12px;font-weight:500;max-width:min(92vw,520px);z-index:6;display:none}
+.demo{position:fixed;left:0;right:0;bottom:0;background:#101613;color:#eaf1ec;z-index:4;font-size:14px}
+.demo .wrap{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-block:10px}
+.demo b{margin-right:auto}
+.demo button{border:1px solid #3a4a42;background:#1b2621;color:#eaf1ec;border-radius:10px;padding:8px 12px;min-height:40px}
+.demo button.hi{background:#29b36b;border-color:#29b36b;color:#05140b;font-weight:600}
+.demo #demoBtns{display:contents}
+body.has-demo .toast{bottom:84px}
+@media(max-width:600px){.demo .wrap{flex-wrap:nowrap;overflow-x:auto;padding-block:8px}.demo button{flex:none;white-space:nowrap}.demo b{flex:none;margin-right:4px}.demo .long{display:none}}
+</style>
+<div class="login" id="login" hidden>
+  <form class="card" id="loginForm">
+    <h2>Sign in to play</h2>
+    <label for="tok" style="font-size:14px;color:var(--mute)">Paste the player token your site gave you</label>
+    <input id="tok" autocomplete="off" placeholder="alice.xxxxxxxx">
+    <button class="go" style="margin:0">Play</button>
+    <p id="loginErr" style="color:var(--bad);margin:0;font-size:14px"></p>
+  </form>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<div class="demo" id="demo" hidden><div class="wrap"><b id="demoLbl">Demo<span class="long"> · simulated fans are predicting live</span></b><span id="demoBtns"></span><button id="dNew">New market</button><button id="dReset">Reset</button></div></div>
+
+<script>
+{
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = n => Math.round(n).toLocaleString("en-US");
+const COLORS = ["var(--o0)","var(--o1)","var(--o2)","var(--o3)","var(--o4)","var(--o5)"];
+const colorFor = (m, i) => m.outcomes.length === 3 && /draw/i.test(m.outcomes[1]) ? ["var(--o0)", "var(--o2)", "var(--o1)"][i] : COLORS[i % COLORS.length];
+const mid = m => m.id || m.market_id;
+const rid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()).replace(/[^A-Za-z0-9-]/g, "").slice(0, 40);
+const store = { get(k){ try { return sessionStorage.getItem(k); } catch { return null; } }, set(k,v){ try { sessionStorage.setItem(k,v); } catch {} } };
+
+// Pari-mutuel math: identical to points_predict.service.compute_payouts
+function estimate(m, i, stake) {
+  const pools = m.pools || [], total = pools.reduce((a, b) => a + b, 0) + stake, mine = (pools[i] || 0) + stake;
+  const dist = total - Math.floor(total * m.rake_bp / 10000);
+  return Math.floor(dist * stake / mine);
+}
+const implied = (m, i) => { const t = (m.pools || []).reduce((a, b) => a + b, 0); return m.pools?.[i] ? t * (10000 - m.rake_bp) / 10000 / m.pools[i] : null; };
+
+// ------------------------------------------------------------------ live API adapter (real server)
+function liveApi() {
+  let token = store.get("ppToken");
+  const CUR = "PTS";
+  async function call(method, path, body, idem) {
+    const h = { "Content-Type": "application/json", Authorization: "Bearer " + token };
+    if (idem) h["Idempotency-Key"] = idem;
+    const r = await fetch(path, { method, headers: h, body: body ? JSON.stringify(body) : undefined });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(d?.error?.message || d?.detail || "Request failed"); e.status = r.status; throw e; }
+    return d;
+  }
+  return {
+    needsLogin: () => !token,
+    async login(t) { token = t; try { await this.me(); store.set("ppToken", t); } catch (e) { token = null; throw e; } },
+    userId: () => (token || "").split(".")[0].split("/").pop(),
+    async me() {
+      try { return await call("GET", "/v1/accounts/me?currency=" + CUR); }
+      catch (e) { if (e.status === 404) return call("POST", "/v1/accounts", { currency: CUR }); throw e; }
+    },
+    bonus: () => call("POST", "/v1/points/daily-bonus"),
+    markets: () => call("GET", "/v1/markets?state=open&state=closed&state=resolved&limit=60"),
+    myPicks: () => call("GET", "/v1/points/me/predictions?limit=20"),
+    leaderboard: () => call("GET", "/v1/points/leaderboard?limit=8"),
+    predict: (id, outcome, stake) => call("POST", `/v1/markets/${encodeURIComponent(id)}/predictions`, { outcome, stake }, "pick-" + rid()),
+    async subscribe(onEvent) {
+      for (let wait = 1000;; wait = Math.min(wait * 2, 15000)) {
+        try {
+          const r = await fetch("/v1/stream/sse?topics=market.,prediction.,ledger.", { headers: { Authorization: "Bearer " + token } });
+          if (!r.ok) throw new Error(String(r.status));
+          wait = 1000;
+          const rd = r.body.pipeThrough(new TextDecoderStream()).getReader();
+          let buf = "";
+          for (;;) {
+            const { value, done } = await rd.read(); if (done) break;
+            buf += value; let k;
+            while ((k = buf.indexOf("\n\n")) >= 0) {
+              const data = buf.slice(0, k).split("\n").filter(l => l.startsWith("data: ")).map(l => l.slice(6)).join("\n");
+              buf = buf.slice(k + 2);
+              if (data) onEvent(JSON.parse(data));
+            }
+          }
+        } catch {}
+        await new Promise(r => setTimeout(r, wait));
+      }
+    },
+  };
+}
+
+// ------------------------------------------------------------------ demo adapter (everything simulated in the browser)
+function demoApi() {
+  const FANS = ["Mia","Kenji","Ava","Leo","Noah","Zara","Ivan","Priya","Omar","Lucia","Ben","Sofia","Tariq","Hana"];
+  const now = Date.now(), min = 60000;
+  let S, listeners = [], timer = null, seq = 0;
+  const emit = (topic, payload) => listeners.forEach(f => f({ topic, payload, event_id: String(++seq) }));
+  const view = m => ({ market_id: m.id, title: m.title, outcomes: m.outcomes, state: m.state, rake_bp: m.rake_bp, resolved_outcome: m.resolved_outcome, closes_at: m.closes_at, pools: pools(m) });
+  const pools = m => m.outcomes.map((_, i) => S.preds.filter(p => p.market_id === m.id && p.outcome === i && p.state !== "refunded").reduce((a, p) => a + p.stake, 0));
+  function seed() {
+    S = { bal: { you: 500 }, preds: [], markets: [], bonusDay: null, bias: {} };
+    FANS.forEach((f, i) => S.bal[f] = 900 + ((i * 7919) % 2300));
+    const mk = (id, title, outcomes, closesMin, state = "open", rake = 500) => (S.markets.push({ id, title, outcomes, state, rake_bp: rake, resolved_outcome: null, closes_at: closesMin == null ? null : new Date(now + closesMin * min).toISOString() }), id);
+    mk("m1", "Harbor City FC vs Northgate United", ["Harbor City", "Draw", "Northgate"], 44);
+    mk("m2", "Who lifts the Coastal Cup?", ["Red Comets", "Blue Herons", "Iron Gulls", "Night Owls"], 60 * 26);
+    mk("m3", "Total goals tonight: over or under 2.5?", ["Over 2.5", "Under 2.5"], 44);
+    mk("m4", "Player of the season", ["D. Okafor", "L. Tanaka", "R. Silva"], null, "closed");
+    mk("m5", "Opening match: Lakeside vs Harbor City", ["Lakeside", "Draw", "Harbor City"], -60 * 24, "resolved");
+    S.bias = { m1: [5, 2, 4], m2: [4, 3, 2, 1], m3: [3, 2], m4: [3, 2, 2], m5: [2, 1, 3] };
+    const add = (who, m, o, stake, state = "placed", payout = null) => S.preds.push({ id: "p" + (++seq), market_id: m, user: who, outcome: o, stake, state, payout, t: now - S.preds.length * 7000 });
+    let r = 7; const rnd = () => (r = r * 16807 % 2147483647) / 2147483647;
+    for (const m of S.markets) for (let k = 0; k < 14; k++) {
+      const b = S.bias[m.id], tot = b.reduce((a, x) => a + x, 0); let x = rnd() * tot, o = 0; while ((x -= b[o]) > 0) o++;
+      if (k < m.outcomes.length) o = k;
+      add(FANS[k % FANS.length], m.id, o, 10 * (1 + Math.floor(rnd() * 15)));
+    }
+    add("you", "m1", 0, 50); S.bal.you -= 50;
+    add("you", "m5", 2, 60);
+    settle(S.markets.find(m => m.id === "m5"), 2, true);
+  }
+  function settle(m, win, quiet) {
+    const ps = S.preds.filter(p => p.market_id === m.id && p.state === "placed");
+    const pool = ps.reduce((a, p) => a + p.stake, 0), W = ps.filter(p => p.outcome === win).reduce((a, p) => a + p.stake, 0);
+    if (!W) ps.forEach(p => { p.state = "refunded"; p.payout = p.stake; S.bal[p.user] += p.stake; });
+    else {
+      const dist = pool - Math.floor(pool * m.rake_bp / 10000);
+      ps.forEach(p => { if (p.outcome === win) { p.state = "won"; p.payout = Math.floor(dist * p.stake / W); S.bal[p.user] += p.payout; } else { p.state = "lost"; p.payout = 0; } });
+    }
+    m.state = "resolved"; m.resolved_outcome = win;
+    if (!quiet) { emit("market.resolved", view(m)); if (ps.some(p => p.user === "you")) emit("prediction.settled", {}); }
+  }
+  function crowd() {
+    const open = S.markets.filter(m => m.state === "open");
+    if (open.length) {
+      const hot = open.find(x => x.id === api.focus);
+      const m = hot && Math.random() < .6 ? hot : open[Math.floor(Math.random() * open.length)], b = S.bias[m.id] || m.outcomes.map(() => 1);
+      let x = Math.random() * b.reduce((a, v) => a + v, 0), o = 0; while ((x -= b[o]) > 0) o++;
+      const fan = FANS[Math.floor(Math.random() * FANS.length)], stake = Math.min(S.bal[fan], 10 * (1 + Math.floor(Math.random() * 12)));
+      if (stake > 0) { S.bal[fan] -= stake; S.preds.push({ id: "p" + (++seq), market_id: m.id, user: fan, outcome: o, stake, state: "placed", payout: null, t: Date.now() }); emit("market.pools", view(m)); }
+    }
+    timer = setTimeout(crowd, 1600 + Math.random() * 2200);
+  }
+  seed();
+  const api = {
+    demo: true,
+    needsLogin: () => false,
+    userId: () => "you",
+    me: async () => ({ owner_id: "you", balance: S.bal.you, currency: "PTS" }),
+    async bonus() {
+      const day = new Date().toDateString();
+      if (S.bonusDay === day) return { created: false };
+      S.bonusDay = day; S.bal.you += 100; emit("ledger.transaction.posted", {}); return { created: true };
+    },
+    markets: async () => S.markets.map(m => ({ ...view(m), id: m.id })),
+    myPicks: async () => S.preds.filter(p => p.user === "you").sort((a, b) => b.t - a.t).map(p => { const m = S.markets.find(x => x.id === p.market_id); return { ...p, market_title: m.title, outcome_label: m.outcomes[p.outcome], market_state: m.state, resolved_outcome: m.resolved_outcome }; }),
+    leaderboard: async () => Object.entries(S.bal).map(([u, b]) => ({ user_id: u, balance: b })).sort((a, b) => b.balance - a.balance).slice(0, 8),
+    async predict(id, outcome, stake) {
+      const m = S.markets.find(x => x.id === id);
+      if (!m || m.state !== "open") throw new Error("This market is not accepting picks");
+      if (!(stake >= 1)) throw new Error("Stake must be at least 1 point");
+      if (stake > S.bal.you) throw new Error("Not enough points");
+      S.bal.you -= stake; const p = { id: "p" + (++seq), market_id: id, user: "you", outcome, stake, state: "placed", payout: null, t: Date.now() };
+      S.preds.push(p); emit("market.pools", view(m)); emit("prediction.placed", {}); return p;
+    },
+    subscribe(f) { listeners.push(f); if (!timer) timer = setTimeout(crowd, 1200); },
+    // operator actions (in the real product these live in /admin)
+    close(id) { const m = S.markets.find(x => x.id === id); if (m?.state === "open") { m.state = "closed"; emit("market.closed", view(m)); } },
+    resolve(id, win) { const m = S.markets.find(x => x.id === id); if (m && m.state !== "resolved") { m.state = "closed"; settle(m, win); } },
+    newMarket() {
+      const pairs = [["Riverside Rovers", "Eastport Athletic"], ["Summit FC", "Bayview City"], ["Old Town Saints", "Marina Stars"]];
+      const [a, b] = pairs[S.markets.length % pairs.length], id = "m" + (S.markets.length + 1);
+      S.markets.unshift({ id, title: `${a} vs ${b}`, outcomes: [a, "Draw", b], state: "open", rake_bp: 500, resolved_outcome: null, closes_at: new Date(Date.now() + 90 * min).toISOString() });
+      S.bias[id] = [1 + Math.random() * 4, 1.5, 1 + Math.random() * 4];
+      emit("market.opened", view(S.markets[0])); return id;
+    },
+    reset() { seed(); emit("market.opened", {}); emit("ledger.transaction.posted", {}); },
+  };
+  return api;
+}
+
+// ------------------------------------------------------------------ UI
+const api = window.PP_MODE === "demo" ? demoApi() : liveApi();
+let markets = [], featured = null, choice = null, stake = 50;
+
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", 3200); }
+
+function clock(m) {
+  if (m.state === "resolved") return "Final";
+  if (m.state === "closed" || !m.closes_at) return m.state === "closed" ? "Waiting for the result" : "Open";
+  const s = Math.max(0, Math.floor((Date.parse(m.closes_at) - Date.now()) / 1000));
+  if (s >= 86400) return "Closes in " + Math.floor(s / 86400) + "d " + Math.floor(s % 86400 / 3600) + "h";
+  const h = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60), ss = String(s % 60).padStart(2, "0");
+  return "Closes in " + (h ? `${h}:${String(mm).padStart(2, "0")}:${ss}` : `${mm}:${ss}`);
+}
+
+function renderBoard() {
+  const m = markets.find(x => mid(x) === featured) || markets[0];
+  if (!m) { $("#bTitle").textContent = "No markets yet"; $("#bState").textContent = "Check back soon"; return; }
+  featured = mid(m);
+  const pools = m.pools || m.outcomes.map(() => 0), total = pools.reduce((a, b) => a + b, 0), open = m.state === "open";
+  $("#bState").textContent = { open: "Open for picks", closed: "Picks closed", resolved: "Result in", void: "Void · refunded" }[m.state] || m.state;
+  $("#bClock").textContent = clock(m);
+  $("#bTitle").textContent = m.title;
+  $("#bTug").innerHTML = pools.map((p, i) => `<span style="flex-grow:${total ? p : 1};background:${colorFor(m, i)}"></span>`).join("");
+  $("#bPot").textContent = fmt(total) + " pts in the pool";
+  $("#bRake").textContent = m.rake_bp ? `${m.rake_bp / 100}% points sink` : "";
+  $("#bTiles").innerHTML = m.outcomes.map((o, i) => {
+    const x = implied(m, i), share = total ? Math.round(pools[i] * 100 / total) : 0, win = m.state === "resolved" && m.resolved_outcome === i;
+    return `<button class="tile${win ? " win" : ""}" data-o="${i}" style="--c:${colorFor(m, i)}" aria-pressed="${choice === i && open}" ${open ? "" : "disabled"}>
+      <span class="lab">${esc(o)}${win ? " ✓" : ""}</span><span class="mult">${x ? "×" + x.toFixed(2) : "—"}</span>
+      <span class="sub">${fmt(pools[i])} pts · ${share}% of the pool</span></button>`;
+  }).join("");
+  $("#bStake").hidden = !open;
+  $("#bResult").innerHTML = m.state === "resolved" ? `<div class="result">${esc(m.outcomes[m.resolved_outcome])} won. Winners split the pool.</div>` : m.state === "closed" ? `<div class="result" style="background:color-mix(in srgb,var(--mute) 12%,transparent)">Picks are closed. Waiting for the final result.</div>` : "";
+  const go = $("#go");
+  go.disabled = !(open && choice != null && stake >= 1);
+  go.textContent = choice == null ? "Pick an outcome" : `Pick ${m.outcomes[choice]} for ${fmt(stake)}`;
+  $("#est").textContent = open && choice != null && stake >= 1 ? `If the pool stays as it is, ${fmt(stake)} pts on ${m.outcomes[choice]} returns about ${fmt(estimate(m, choice, stake))} pts. Final share depends on everyone's picks.` : "";
+  document.querySelectorAll(".chip").forEach(c => c.setAttribute("aria-pressed", String(+c.dataset.s === stake)));
+}
+
+function renderMarkets() {
+  $("#markets").innerHTML = markets.map(m => {
+    const pools = m.pools || [], total = pools.reduce((a, b) => a + b, 0);
+    return `<button class="card mk${mid(m) === featured ? " sel" : ""}" data-m="${esc(mid(m))}">
+      <h3>${esc(m.title)}</h3>
+      ${m.outcomes.map((o, i) => `<div class="row" style="--c:${colorFor(m, i)}"><span>${esc(o)}${m.state === "resolved" && m.resolved_outcome === i ? " ✓" : ""}</span><span class="num" style="font-size:18px">${implied(m, i) ? "×" + implied(m, i).toFixed(2) : "—"}</span><span class="bar"><i style="width:${total ? pools[i] * 100 / total : 0}%"></i></span></div>`).join("")}
+      <span class="foot"><span>${esc(clock(m))}</span><span>${fmt(total)} pts</span></span></button>`;
+  }).join("") || `<p class="empty">No markets yet.</p>`;
+}
+
+async function refreshPrivate() {
+  try {
+    const [me, picks, lb] = await Promise.all([api.me(), api.myPicks(), api.leaderboard()]);
+    $("#bal").textContent = fmt(me.balance);
+    $("#picks").innerHTML = picks.slice(0, 7).map(p => {
+      const pill = p.state === "won" ? `<span class="pill won">+${fmt(p.payout)}</span>` : p.state === "lost" ? `<span class="pill lost">Lost</span>` : p.state === "refunded" ? `<span class="pill">Refunded</span>` : `<span class="pill">${p.market_state === "closed" ? "Awaiting result" : "Open"}</span>`;
+      return `<li><span class="t"><span>${esc(p.outcome_label)} · ${fmt(p.stake)} pts</span><span>${esc(p.market_title)}</span></span>${pill}</li>`;
+    }).join("") || `<li class="empty">No picks yet. Choose an outcome above.</li>`;
+    const me_ = api.userId();
+    $("#board-lb").innerHTML = lb.map((r, i) => `<li class="${r.user_id === me_ ? "me" : ""}"><span class="rank">${i + 1}</span><span class="t" style="flex:1"><span>${esc(r.user_id === me_ ? "You" : r.user_id)}</span></span><span class="num" style="font-size:20px">${fmt(r.balance)}</span></li>`).join("");
+  } catch (e) { toast(e.message); }
+}
+
+async function refreshMarkets() {
+  try { markets = await api.markets(); } catch (e) { toast(e.message); return; }
+  if (!markets.some(m => mid(m) === featured)) { const pick = markets.find(m => m.state === "open") || markets[0]; featured = pick ? mid(pick) : null; }
+  renderBoard(); renderMarkets();
+}
+
+function onEvent(env) {
+  const p = env.payload || {}, t = env.topic;
+  if (t.startsWith("market.") && p.market_id) {
+    const i = markets.findIndex(m => mid(m) === p.market_id);
+    if (i < 0 || t === "market.opened") { refreshMarkets(); return; }
+    const old = markets[i], before = old.pools || [];
+    markets[i] = { ...old, ...p, id: old.id || p.market_id, pools: p.pools || old.pools };
+    if (t === "market.pools" && p.pools) {
+      const k = p.pools.findIndex((v, j) => v > (before[j] || 0));
+      if (k >= 0) $("#tick").textContent = `A fan picked ${p.outcomes[k]} in “${p.title}” · +${fmt(p.pools[k] - (before[k] || 0))} pts`;
+    }
+    if (t === "market.resolved") { $("#tick").textContent = `Result: ${p.outcomes[p.resolved_outcome]} in “${p.title}”`; refreshPrivate(); }
+    renderBoard(); renderMarkets();
+  } else if (t.startsWith("prediction.") || t.startsWith("ledger.")) {
+    clearTimeout(onEvent.h); onEvent.h = setTimeout(refreshPrivate, 250);
+  } else if (t.startsWith("market.")) refreshMarkets();
+}
+
+$("#bTiles").addEventListener("click", e => { const b = e.target.closest(".tile"); if (!b || b.disabled) return; choice = +b.dataset.o; renderBoard(); });
+document.querySelectorAll(".chip").forEach(c => c.addEventListener("click", () => { stake = +c.dataset.s; $("#stakeIn").value = stake; renderBoard(); }));
+$("#stakeIn").addEventListener("input", e => { stake = Math.max(0, Math.floor(+e.target.value || 0)); renderBoard(); });
+$("#markets").addEventListener("click", e => { const b = e.target.closest(".mk"); if (!b) return; featured = b.dataset.m; choice = null; renderBoard(); renderMarkets(); $("#board").scrollIntoView({ behavior: "smooth", block: "start" }); });
+$("#go").addEventListener("click", async () => {
+  const m = markets.find(x => mid(x) === featured); if (!m || choice == null) return;
+  const go = $("#go"); go.disabled = true;
+  try { await api.predict(mid(m), choice, stake); toast(`Picked ${m.outcomes[choice]} for ${fmt(stake)} pts. Good luck!`); choice = null; await Promise.all([refreshMarkets(), refreshPrivate()]); }
+  catch (e) { toast(e.message); renderBoard(); }
+});
+$("#bonus").addEventListener("click", async () => {
+  try { const r = await api.bonus(); toast(r.created ? "+100 pts daily bonus. See you tomorrow!" : "Already claimed today. Come back tomorrow."); if (!r.created) $("#bonus").disabled = true; refreshPrivate(); }
+  catch (e) { toast(e.message); }
+});
+setInterval(() => { const m = markets.find(x => mid(x) === featured); if (m) $("#bClock").textContent = clock(m); }, 1000);
+
+function demoBar() {
+  $("#demo").hidden = false;
+  document.body.classList.add("has-demo");
+  const draw = () => {
+    const m = markets.find(x => mid(x) === featured);
+    api.focus = featured;
+    const box = $("#demoBtns"); box.replaceChildren();
+    if (!m || m.state === "resolved") return;
+    if (m.state === "open") { const b = document.createElement("button"); b.textContent = "Close picks"; b.onclick = () => api.close(mid(m)); box.append(b); }
+    m.outcomes.forEach((o, i) => { const b = document.createElement("button"); b.className = "hi"; b.textContent = "Result: " + o; b.onclick = () => { api.resolve(mid(m), i); }; box.append(b, " "); });
+  };
+  const orig = renderBoard; renderBoard = () => { orig(); draw(); };
+  $("#dNew").onclick = () => { featured = api.newMarket(); choice = null; refreshMarkets(); };
+  $("#dReset").onclick = () => { api.reset(); featured = null; choice = null; $("#tick").textContent = "Waiting for the crowd…"; refreshMarkets(); refreshPrivate(); };
+  $("#who").textContent = "Playing as You · sample data";
+}
+
+async function start() {
+  if (api.demo) demoBar(); else $("#who").textContent = "Playing as " + api.userId();
+  await Promise.all([refreshMarkets(), refreshPrivate()]);
+  api.subscribe(onEvent);
+}
+
+if (api.needsLogin()) {
+  $("#login").hidden = false;
+  $("#loginForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    try { await api.login($("#tok").value.trim()); $("#login").hidden = true; start(); }
+    catch (err) { $("#loginErr").textContent = "That token didn't work: " + err.message; }
+  });
+} else start();
+}
+</script>
+</body>
+</html>

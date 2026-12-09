@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "licensed-gaming"
-version = "0.3.0"
+version = "0.3.1"
 description = "Provably fair (commit-reveal) dice engine with responsible-gaming and jurisdiction controls, built on ledger-core"
 readme = "README.md"
 requires-python = ">=3.11"
