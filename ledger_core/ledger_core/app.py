@@ -119,7 +119,7 @@ def create_app(
             await event_bus.close()
             await db.dispose()
 
-    app = FastAPI(title=settings.app_title, version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title=settings.app_title, version="0.3.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.modules = [m.name for m in modules]
     app.state.deposit_guards = [g for m in modules for g in m.deposit_guards]

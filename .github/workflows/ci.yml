@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: fair_ledger
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      FLE_TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/fair_ledger_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e "ledger_core[dev]" -e points_predict -e licensed_gaming
+      - run: make test
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the full stack
+        run: FLE_APP=points_predict.app:app docker compose --profile app up -d --build --wait
+      - name: Smoke test
+        run: |
+          curl -fsS localhost:8000/healthz
+          curl -fsS -o /dev/null localhost:8000/admin
+          curl -fsS localhost:8000/v1/admin/whoami -H "X-Admin-Key: dev-admin-key-change-me"
+      - name: Logs on failure
+        if: failure()
+        run: docker compose --profile app logs
+      - run: docker compose --profile app down -v

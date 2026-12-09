@@ -178,3 +178,61 @@ async def next_event(sub, topic: str, timeout: float = 3.0):
 
 
 __all__ += ["ADMIN", "TEST_TOKEN_SECRET", "make_test_settings", "auth_header", "api_client", "next_event"]
+
+
+# ------------------------------------------------------------------ migrations
+
+
+async def assert_migrations_in_sync(component_names: list[str]) -> None:
+    """Fresh DB -> upgrade -> no diff vs models -> downgrade to base -> upgrade again.
+
+    Call from a test that does *not* use the ``engine`` fixture (it needs an empty schema).
+    """
+    import asyncio
+
+    from alembic.autogenerate import compare_metadata
+    from alembic.runtime.migration import MigrationContext
+    from sqlalchemy import inspect as sa_inspect
+
+    from ledger_core import migrate
+
+    if not await _ensure_database():
+        pytest.skip("PostgreSQL not available")
+    comps = [c for c in migrate.discover() if c.name in component_names]
+    assert [c.name for c in comps] == sorted(component_names, key=lambda n: [c.name for c in migrate.discover()].index(n))
+    tables = set().union(*(c.tables for c in comps))
+
+    eng = create_async_engine(TEST_DB_URL)
+    async with eng.begin() as conn:
+        await conn.execute(text("DROP SCHEMA IF EXISTS public CASCADE"))
+        await conn.execute(text("CREATE SCHEMA public"))
+
+    await migrate.upgrade_async(TEST_DB_URL, comps)
+
+    def diff(sync_conn):  # type: ignore[no-untyped-def]
+        def include(obj, name, type_, reflected, compare_to):  # type: ignore[no-untyped-def]
+            if type_ == "table":
+                return name in tables
+            t = getattr(obj, "table", None)
+            return t is None or t.name in tables
+
+        ctx = MigrationContext.configure(sync_conn, opts={"include_object": include, "compare_type": True})
+        return compare_metadata(ctx, Base.metadata)
+
+    async with eng.connect() as conn:
+        diffs = await conn.run_sync(diff)
+    assert diffs == [], f"models and migrations differ: {diffs}"
+
+    import alembic.command
+
+    for comp in reversed(comps):  # dependents first, core last
+        await asyncio.to_thread(alembic.command.downgrade, migrate._config(comp, TEST_DB_URL), "base")
+    async with eng.connect() as conn:
+        left = await conn.run_sync(lambda c: set(sa_inspect(c).get_table_names()) & tables)
+    assert left == set(), f"tables left after downgrade: {left}"
+
+    await migrate.upgrade_async(TEST_DB_URL, comps)  # the cycle must be repeatable
+    await eng.dispose()
+
+
+__all__ += ["assert_migrations_in_sync"]

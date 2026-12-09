@@ -13,21 +13,28 @@ fair_ledger_engine/
 ├── ledger_core/        # ส่วนที่ 1: ledger + outbox + realtime + gateway (ขายเดี่ยวได้)
 ├── points_predict/     # ส่วนที่ 2: ทายผลด้วยแต้ม แลกเป็นเงินไม่ได้ (pip: points-predict)
 ├── licensed_gaming/    # ส่วนที่ 3: เกม provably fair + compliance สำหรับผู้มีใบอนุญาต
-├── docker-compose.yml  # PostgreSQL 16 + Redis 7
+├── docs/listings/      # product listing copy (Polar / Gumroad / B2B one-pager)
+├── Dockerfile          # one image, pick packages with --build-arg PACKAGES=...
+├── docker-compose.yml  # PostgreSQL 16 + Redis 7 (+ the app with --profile app)
+├── INSTALL.md          # install, configuration, migrations, production checklist
 └── Makefile
 ```
 
 ## Quick start
 
 ```bash
+# Everything in Docker (migrates on start):
+FLE_APP=points_predict.app:app docker compose --profile app up --build
+
+# Or locally:
 make up         # PostgreSQL + Redis via docker compose
 make install    # editable installs (ledger_core first)
+fle-migrate upgrade
+uvicorn points_predict.app:app     # or ledger_core.app:app / licensed_gaming.app:app
 make test       # every package's test suite against real PostgreSQL
-
-uvicorn ledger_core.app:app        # part 1 only
-uvicorn points_predict.app:app     # part 1 + 2
-uvicorn licensed_gaming.app:app    # part 1 + 3
 ```
+
+The full guide, including the production checklist, is [`INSTALL.md`](INSTALL.md).
 
 Interactive API docs are at `/docs` on each app. The admin console is at `/admin` (sign in with the admin key; dev default `dev-admin-key-change-me`).
 
@@ -43,16 +50,18 @@ from points_predict.module import module as points
 app = create_app(settings, modules=[points()])
 ```
 
-## Tests (122)
+## Tests (125)
 
 | Package | Tests | Highlights |
 |---|---|---|
-| ledger_core | 24 | 50 parallel withdrawals never overdraw; opposite-direction transfers don't deadlock; 25 duplicate requests → 1 posting; outbox retry and ordering; non-cashable currencies; tenant isolation (ORM, RLS with a non-superuser role, tokens, hub, platform API, key rotation) |
-| points_predict | 31 | Pari-mutuel conservation on random pools; concurrent predictions + duplicates; void/no-winner refunds; daily bonus once per day; app refuses to start if points are cashable; markets isolated per tenant |
-| licensed_gaming | 67 | Chi-square uniformity, no modulo bias, RTP simulation; pinned RNG vectors (OpenSSL cross-checked); full state tables; concurrent bets vs a loss limit (exactly 5 of 10 pass); geo-block fails closed |
+| ledger_core | 25 | 50 parallel withdrawals never overdraw; opposite-direction transfers don't deadlock; 25 duplicate requests → 1 posting; outbox retry and ordering; non-cashable currencies; tenant isolation (ORM, RLS with a non-superuser role, tokens, hub, platform API, key rotation); migrations match the models and downgrade cleanly |
+| points_predict | 32 | Pari-mutuel conservation on random pools; concurrent predictions + duplicates; void/no-winner refunds; daily bonus once per day; app refuses to start if points are cashable; markets isolated per tenant |
+| licensed_gaming | 68 | Chi-square uniformity, no modulo bias, RTP simulation; pinned RNG vectors (OpenSSL cross-checked); full state tables; concurrent bets vs a loss limit (exactly 5 of 10 pass); geo-block fails closed |
 
 ## Legal note
 
 `licensed_gaming` blocks Thailand (`TH`) by default and fails closed when the country is unknown. Real-money gambling software must only be supplied to operators licensed where they serve players. Get legal advice for each market before selling parts 2 or 3. Part 2 must stay free-to-play: its points can't be withdrawn or transferred, and the app refuses to start otherwise.
+
+Every package also has a migration test that fails if its models and Alembic migrations drift apart. CI (GitHub Actions) runs all suites on PostgreSQL, then builds and smoke-tests the Docker image.
 
 Choose and add a LICENSE file before distributing.

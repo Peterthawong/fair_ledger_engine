@@ -1,3 +1,5 @@
+# Dev:   docker compose up -d postgres redis      (then run the app locally)
+# Full:  FLE_APP=points_predict.app:app docker compose --profile app up --build
 services:
   postgres:
     image: postgres:16-alpine
@@ -25,6 +27,26 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+
+  app:
+    profiles: ["app"]
+    build: .
+    environment:
+      FLE_APP: ${FLE_APP:-ledger_core.app:app}
+      FLE_DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/fair_ledger
+      FLE_REDIS_URL: redis://redis:6379/0
+      FLE_ADMIN_API_KEY: ${FLE_ADMIN_API_KEY:-dev-admin-key-change-me}
+      FLE_TOKEN_SECRET: ${FLE_TOKEN_SECRET:-dev-token-secret-change-me}
+      # points_predict needs its currency locked down; harmless for the other apps
+      FLE_NON_CASHABLE_CURRENCIES: '["PTS"]'
+      FLE_NON_TRANSFERABLE_CURRENCIES: '["PTS"]'
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
 volumes:
   pgdata:

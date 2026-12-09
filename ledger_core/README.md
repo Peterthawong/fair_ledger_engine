@@ -8,6 +8,8 @@ ledger_core/
 ├── events/     # transactional outbox worker, Redis / in-memory bus, WebSocket/SSE hub
 ├── gateway/    # FastAPI routers, tenant/admin/user auth, Idempotency-Key, admin console (static/)
 ├── app.py      # create_app(modules=[...]) + lifecycle
+├── migrate.py  # fle-migrate CLI: per-package Alembic histories, advisory-locked upgrade
+├── migrations/ # core Alembic history
 └── testing.py  # pytest fixtures/helpers for modules built on the core
 ```
 
@@ -35,7 +37,7 @@ GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO fle_app;   -- no 
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO fle_app;
 ```
 
-Create the schema and policies once as the owner (start once with `FLE_ENABLE_RLS=true` as the owner role, or run `install_rls` from a migration), then run the app as `fle_app` with `FLE_AUTO_CREATE_SCHEMA=false`.
+Create the schema and policies as the owner with `fle-migrate upgrade --rls`, then run the app as `fle_app` with `FLE_AUTO_CREATE_SCHEMA=false` and `FLE_MIGRATE_ON_START=false`. `INSTALL.md` §5 has the full grant script.
 
 | Mode | How tenants are identified |
 |---|---|
@@ -108,6 +110,8 @@ from ledger_core.app import Module
 from ledger_core.ledger.service import post_transaction, Posting
 
 # Models: class Order(TenantScoped, Base) to get tenant isolation for free.
+# Migrations: ship a migrations/ folder and register a ledger_core.migrate.Component under the
+# "ledger_core.migrations" entry point (see points_predict/schema.py and its pyproject.toml).
 def module() -> Module:
     return Module(name="orders", routers=[router], public_topic_prefixes=("order.",),
                   deposit_guards=[my_guard], setup=lambda app: setattr(app.state, "orders", OrdersService()))
@@ -116,6 +120,6 @@ def module() -> Module:
 ## Known limits
 
 * `operator` and `escrow` rows are hot spots under very high write rates. Shard them or use per-object escrow.
-* The schema uses `create_all`; add Alembic before production.
+* Schema changes go through Alembic (`fle-migrate`, see `INSTALL.md`). `FLE_AUTO_CREATE_SCHEMA` is for development only.
 * Dead-lettered outbox rows (`attempts >= FLE_OUTBOX_MAX_ATTEMPTS`) need an operator replay tool.
 * Tenants share one database (row-level isolation). For clients that require a physically separate database, run one deployment per client.
